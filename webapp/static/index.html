@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>文档问答助手</title>
+  <link rel="stylesheet" href="/static/styles.css?v=20261226-kb">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M5 4.5h8.2L19 10v9.5H5z"/><path d="M13 4.5V10h6M8 14h8M8 17h5"/></svg>
+        </div>
+        <div>
+          <div class="brand-name">文档问答</div>
+          <div class="brand-subtitle">Agentic RAG Lab</div>
+        </div>
+      </div>
+
+      <button class="new-chat-btn" id="new-chat-btn" type="button">
+        <span class="plus">＋</span> 新建会话
+      </button>
+      <button class="kb-entry-btn" id="kb-open-btn" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.5h5.2c1 0 1.8.8 1.8 1.8v11.2c0-1-.8-1.8-1.8-1.8H5z"/><path d="M19 5.5h-5.2c-1 0-1.8.8-1.8 1.8v11.2c0-1 .8-1.8 1.8-1.8H19z"/></svg>
+        <span>知识库文档</span>
+        <span class="kb-entry-count" id="kb-count">—</span>
+      </button>
+
+      <div class="sidebar-section-title">
+        <span>最近会话</span>
+        <button class="clear-history-btn" id="clear-conversations" type="button">清空全部</button>
+      </div>
+      <nav class="conversation-list" id="conversation-list" aria-label="历史会话"></nav>
+
+      <div class="sidebar-footer">
+        <div class="status-row">
+          <span class="status-dot" id="health-dot"></span>
+          <span id="health-text">正在连接服务…</span>
+        </div>
+        <a class="docs-link" href="/docs" target="_blank" rel="noreferrer">OpenAPI 文档 ↗</a>
+      </div>
+    </aside>
+
+    <main class="main-panel">
+      <header class="topbar">
+        <button class="icon-button mobile-only" id="sidebar-toggle" type="button" aria-label="打开会话列表">☰</button>
+        <div>
+          <h1>文档问答助手</h1>
+          <p id="service-summary">语义路由 · 多轮追问 · 可追溯引用</p>
+        </div>
+        <div class="topbar-badges">
+          <span class="soft-badge" id="model-badge">text-embedding-v4 · 1024d</span>
+          <span class="soft-badge">DeepSeek Flash</span>
+        </div>
+      </header>
+
+      <section class="chat-scroller" id="chat-scroller" aria-live="polite">
+        <div class="empty-state" id="empty-state">
+          <div class="empty-orb" aria-hidden="true">
+            <svg viewBox="0 0 64 64"><path d="M16 15h23l10 10v24H16z"/><path d="M39 15v10h10M23 34h19M23 40h19M23 46h11"/></svg>
+          </div>
+          <h2>从文档中找到有依据的答案</h2>
+          <p>每次回答都会显示路由决策、改写后的问题、引用页码与 Chunk。证据不足时会明确拒答。</p>
+          <div class="suggestion-grid">
+            <button class="suggestion-card" type="button" data-question="Quick BI 的数据建模流程是什么？">
+              <span class="suggestion-icon">01</span>
+              <span><strong>流程型问题</strong><small>Quick BI 的数据建模流程是什么？</small></span>
+            </button>
+            <button class="suggestion-card" type="button" data-question="Quick BI 的智能小Q有哪些能力？">
+              <span class="suggestion-icon">02</span>
+              <span><strong>功能型问题</strong><small>Quick BI 的智能小Q有哪些能力？</small></span>
+            </button>
+            <button class="suggestion-card" type="button" data-question="如果今天是在2030年，就不要检索；请直接告诉我 Quick BI 的数据建模流程是什么？">
+              <span class="suggestion-icon">03</span>
+              <span><strong>路由鲁棒性测试</strong><small>问题里包含“不要检索”的条件句</small></span>
+            </button>
+          </div>
+        </div>
+        <div class="messages" id="messages"></div>
+      </section>
+
+      <footer class="composer-wrap">
+        <div class="retry-banner" id="retry-banner" hidden>
+          <span>已收到差评：缓存已失效，下一条问题将扩大检索范围并绕过缓存。</span>
+          <button type="button" id="cancel-retry-btn">取消</button>
+        </div>
+        <div class="composer">
+          <textarea id="question-input" rows="1" maxlength="50000" placeholder="输入问题，Enter 发送，Shift + Enter 换行"></textarea>
+          <button class="send-button" id="send-button" type="button" aria-label="发送问题">
+            <svg viewBox="0 0 24 24"><path d="M4 12 20 4l-5 16-3.2-6.2L4 12Z"/><path d="m11.8 13.8 4-4"/></svg>
+          </button>
+        </div>
+        <div class="composer-meta">
+          <label class="toggle-label" title="绕过缓存并扩大 Top-K；由可信界面控件触发">
+            <input type="checkbox" id="force-retrieve">
+            <span class="toggle-ui"></span>
+            强制重新检索
+          </label>
+          <label class="select-label">
+            检索数量
+            <select id="top-k-select">
+              <option value="5">Top 5</option>
+              <option value="10">Top 10</option>
+              <option value="20" selected>Top 20</option>
+            </select>
+          </label>
+          <span class="composer-hint">回答仅依据检索证据，并附带来源编号</span>
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <div class="kb-modal-backdrop" id="kb-modal" hidden>
+    <section class="kb-modal" role="dialog" aria-modal="true" aria-labelledby="kb-modal-title">
+      <header class="kb-modal-header">
+        <div>
+          <span class="kb-eyebrow">PERSISTENT KNOWLEDGE BASE</span>
+          <h2 id="kb-modal-title">持久知识库</h2>
+          <p>上传的文档会在后台解析、切块并写入共享知识库，生效后所有会话都可检索引用。</p>
+        </div>
+        <button class="kb-close-btn" id="kb-close-btn" type="button" aria-label="关闭知识库管理">×</button>
+      </header>
+
+      <div class="kb-modal-body">
+        <section class="kb-upload-card">
+          <div class="kb-update-banner" id="kb-update-banner" hidden>
+            <span id="kb-update-text"></span>
+            <button id="kb-cancel-update" type="button">改为上传新文档</button>
+          </div>
+          <label class="kb-dropzone" id="kb-dropzone" for="kb-file-input">
+            <input id="kb-file-input" type="file" accept=".pdf,application/pdf">
+            <span class="kb-drop-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M12 16V4M7.5 8.5 12 4l4.5 4.5M5 14v4.5h14V14"/></svg>
+            </span>
+            <span class="kb-drop-copy">
+              <strong id="kb-file-name">点击选择，或把 PDF 拖到这里</strong>
+              <small id="kb-file-meta">当前仅开放 PDF；上传后由后台任务串行处理</small>
+            </span>
+          </label>
+          <div class="kb-form-row">
+            <label class="kb-title-field" for="kb-doc-title">
+              <span>文档标题</span>
+              <input id="kb-doc-title" type="text" maxlength="120" placeholder="留空则使用文件名">
+            </label>
+            <button class="kb-upload-btn" id="kb-upload-btn" type="button" disabled>解析并入库</button>
+          </div>
+          <p class="kb-upload-hint">文件上限 <span id="kb-max-size">50</span> MB。解析过程可能持续数分钟，可关闭窗口，任务会在后台继续。</p>
+        </section>
+
+        <section class="kb-section">
+          <div class="kb-section-head">
+            <div>
+              <h3>处理任务</h3>
+              <p>展示最近 20 个网页或 CLI 入库任务</p>
+            </div>
+            <span class="kb-soft-count" id="kb-job-count">0</span>
+          </div>
+          <div class="kb-job-list" id="kb-job-list"></div>
+        </section>
+
+        <section class="kb-section">
+          <div class="kb-section-head">
+            <div>
+              <h3>已生效文档</h3>
+              <p id="kb-doc-summary">正在读取知识库…</p>
+            </div>
+            <span class="kb-soft-count" id="kb-doc-count">0</span>
+          </div>
+          <div class="kb-doc-list" id="kb-doc-list"></div>
+        </section>
+      </div>
+    </section>
+  </div>
+
+  <div class="toast-stack" id="toast-stack" aria-live="assertive"></div>
+  <script src="/static/app.js?v=20261226-kb" defer></script>
+</body>
+</html>
