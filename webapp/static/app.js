@@ -745,7 +745,7 @@ async function loadHealth() {
     els.clearConversations.textContent = state.demoMode ? "清空我的记录" : "清空全部";
     if (state.demoMode) {
       const maxChars = Number(state.demoLimits.max_question_chars || 500);
-      const perMinute = Number(state.demoLimits.rate_per_minute || 3);
+      const perMinute = Number(state.demoLimits.rate_per_minute || 6);
       els.input.maxLength = maxChars;
       els.input.placeholder = `输入问题，Enter 发送（公开 Demo 单次最多 ${maxChars} 字）`;
       els.healthText.textContent = `公开 Demo 就绪 · ${health.collection_count} 个 Chunk`;

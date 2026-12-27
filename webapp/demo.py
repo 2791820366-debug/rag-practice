@@ -83,13 +83,13 @@ class DemoSettings:
             cookie_secure=_env_bool("DEMO_COOKIE_SECURE", True),
             trust_proxy_headers=_env_bool("DEMO_TRUST_PROXY_HEADERS", True),
             rate_per_minute=_env_int(
-                "DEMO_RATE_PER_MINUTE", 3, minimum=1, maximum=120
+                "DEMO_RATE_PER_MINUTE", 6, minimum=1, maximum=120
             ),
             visitor_daily_limit=_env_int(
                 "DEMO_VISITOR_DAILY_LIMIT", 12, minimum=1, maximum=10000
             ),
             ip_per_minute=_env_int(
-                "DEMO_IP_PER_MINUTE", 6, minimum=1, maximum=300
+                "DEMO_IP_PER_MINUTE", 12, minimum=1, maximum=300
             ),
             ip_daily_limit=_env_int(
                 "DEMO_IP_DAILY_LIMIT", 30, minimum=1, maximum=50000

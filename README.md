@@ -94,11 +94,11 @@ python -m uvicorn webapp.main:app --host 127.0.0.1 --port 8000
 - 后端拒绝知识库上传、更新、删除和任务查询接口；前端保留“知识库文档”等入口，但把上传、更新、删除控件禁用并置灰；
 - 每个浏览器获得签名的 HttpOnly 匿名访客 Cookie，只能列出、读取、重命名和删除自己的会话；
 - 保留强制重查、点踩使缓存失效和下一轮扩大检索能力；检索 Top-K 上限为 20，超过上限的 API 参数会被收敛到 20；
-- 按访客、客户端 IP 和全局三级限制每分钟/每日提问次数，默认上限：访客 3 次/分钟、12 次/天；单 IP 6 次/分钟、30 次/天；全站 100 次/天，达到上限返回 HTTP 429；
+- 按访客、客户端 IP 和全局三级限制每分钟/每日提问次数，默认上限：访客 6 次/分钟、12 次/天；单 IP 12 次/分钟、30 次/天；全站 100 次/天，达到上限返回 HTTP 429；
 - Demo 会话默认 24 小时无活动后清理，上游异常只向访客返回通用提示；
 - 仍保留缓存命中和引用展示，适合低流量作品演示。
 
-公开 Demo 中的 Router、Embedding、图片/文本增强与最终回答都会使用**站点部署者配置的 API Key**，因此访客每次提问、强制重查和反馈重查消耗的是站点所有者的供应商额度。访客不需要填写自己的 Key；设置每日全局上限就是为了给这笔费用封顶。
+公开 Demo 中访客触发的 Router、Embedding 和最终回答都会使用**站点部署者配置的 API Key**；维护者预置 Demo 知识库时的 MinerU、VLM 和 Embedding 也使用部署者的 Key。因此访客每次提问、强制重查和反馈重查消耗的是站点所有者的供应商额度。访客不需要填写自己的 Key；设置每日全局上限就是为了给这笔费用封顶。
 
 配置模板见 [`deploy/demo.env.example`](deploy/demo.env.example)。必须由平台 Secret 提供三个供应商 Key 和随机 `DEMO_COOKIE_SECRET`，不要提交填写后的 `.env.demo`。
 
@@ -137,6 +137,8 @@ docker run --rm -p 8000:8000 -v rag_demo_data:/data `
 
 ## 网页上传流程
 
+> 以下流程用于**本地管理员模式**，以及维护者在部署前为 Demo 持久盘预置文档。启用 `DEMO_READ_ONLY=true` 后，公网访客不能触发上传、更新或删除；网页会保留管理入口，但相关控件禁用并置灰。
+
 ```text
 浏览器选择 PDF
     ↓ multipart 上传，校验扩展名、大小和 PDF 文件头
@@ -146,13 +148,18 @@ data/kb_uploads/<kb_id>/<临时目录>/
     ↓
 MinerU + VLM → 标准化切块 → 写入 staging → Embedding → Chroma upsert
     ↓ 全部成功后
-切换 active revision → generation + 1 → 删除旧向量 → 清理上传临时文件
+新增文档：将本次 revision 设为 active → generation + 1（没有旧向量）
+更新同一 document_id：切换为新 active revision → generation + 1 → 删除被替换的旧 revision 向量
+    ↓ 两种分支都会
+清理本次上传临时文件
     ↓
 下一次问答自动重载 active Chunks、重建 BM25 并更新语料指纹
 ```
 
 当前实现的行为：
 
+- 新增一份文档时不存在“旧向量删除”步骤；只有用相同 `document_id` 上传新版本时，旧 active revision 才有需要在下线后清理的向量。
+- 更新采用 staging：新版本向量全部写入成功并切换 active 之后，才删除旧 revision 的向量；中途失败不会删除当前可用版本。
 - 网页入口只允许 `.pdf`；后端离线入库器虽列出 Office/图片扩展名，但尚未真实跑通，因此不作为网页支持范围。
 - 单个上传默认上限 50 MB；最多同时排队或处理 5 个任务。
 - 后台 worker 在 Web 进程内串行执行，重启服务时仍处于 `queued` 的网页任务会标记为失败，需要重新上传。
