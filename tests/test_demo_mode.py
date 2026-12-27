@@ -31,7 +31,7 @@ DEMO_ENV = {
     "DEMO_IP_DAILY_LIMIT": "100",
     "DEMO_GLOBAL_DAILY_LIMIT": "100",
     "DEMO_MAX_QUESTION_CHARS": "500",
-    "DEMO_MAX_TOP_K": "10",
+    "DEMO_MAX_TOP_K": "20",
     "DEMO_HISTORY_TTL_HOURS": "24",
 }
 
@@ -128,8 +128,10 @@ class DemoModeTests(unittest.TestCase):
         )
         self.assertEqual(first.status_code, 200)
         result = first.json()
-        # Demo 忽略公网传入的强制重查/负反馈，并限制 Top-K。
-        self.assertEqual(result["route"]["action"], "direct_answer")
+        # Demo 保留强制重查/负反馈，并把 Top-K 收敛到上限 20。
+        self.assertEqual(result["route"]["action"], "retry_retrieve")
+        self.assertTrue(result["route"]["expanded"])
+        self.assertEqual(self.service.backend.retrieve_calls[-1][1], 20)
         conversation_id = result["conversation_id"]
         assistant_id = result["assistant_message_id"]
 
@@ -168,11 +170,18 @@ class DemoModeTests(unittest.TestCase):
             [b_conversation_id],
         )
 
+        foreign_feedback = self.client_b.post(
+            "/api/v1/feedback",
+            json={"message_id": assistant_id, "rating": "bad", "reason": "测试"},
+        )
+        self.assertEqual(foreign_feedback.status_code, 400)
         feedback = self.client_a.post(
             "/api/v1/feedback",
             json={"message_id": assistant_id, "rating": "bad", "reason": "测试"},
         )
-        self.assertEqual(feedback.status_code, 403)
+        self.assertEqual(feedback.status_code, 200)
+        self.assertTrue(feedback.json()["cache_invalidated"])
+        self.assertTrue(feedback.json()["retry_next"])
 
         renamed = self.client_a.patch(
             f"/api/v1/conversations/{conversation_id}",

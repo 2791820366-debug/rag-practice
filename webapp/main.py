@@ -330,8 +330,6 @@ def chat(
                 detail=decision.detail,
                 headers={"Retry-After": str(decision.retry_after)},
             )
-        force_retrieve = False
-        negative_feedback = False
         top_k = min(top_k or settings.max_top_k, settings.max_top_k)
     try:
         with SERVICE_LOCK:
@@ -488,8 +486,6 @@ def feedback(
     service: RagService = Depends(get_service),
 ) -> dict:
     visitor_id = _request_visitor_id(request)
-    if visitor_id is not None:
-        raise HTTPException(status_code=403, detail="公开 Demo 暂不开放反馈功能")
     try:
         with SERVICE_LOCK:
             service.record_feedback(

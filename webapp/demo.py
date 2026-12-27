@@ -83,25 +83,25 @@ class DemoSettings:
             cookie_secure=_env_bool("DEMO_COOKIE_SECURE", True),
             trust_proxy_headers=_env_bool("DEMO_TRUST_PROXY_HEADERS", True),
             rate_per_minute=_env_int(
-                "DEMO_RATE_PER_MINUTE", 6, minimum=1, maximum=120
+                "DEMO_RATE_PER_MINUTE", 3, minimum=1, maximum=120
             ),
             visitor_daily_limit=_env_int(
-                "DEMO_VISITOR_DAILY_LIMIT", 30, minimum=1, maximum=10000
+                "DEMO_VISITOR_DAILY_LIMIT", 12, minimum=1, maximum=10000
             ),
             ip_per_minute=_env_int(
-                "DEMO_IP_PER_MINUTE", 12, minimum=1, maximum=300
+                "DEMO_IP_PER_MINUTE", 6, minimum=1, maximum=300
             ),
             ip_daily_limit=_env_int(
-                "DEMO_IP_DAILY_LIMIT", 80, minimum=1, maximum=50000
+                "DEMO_IP_DAILY_LIMIT", 30, minimum=1, maximum=50000
             ),
             global_daily_limit=_env_int(
-                "DEMO_GLOBAL_DAILY_LIMIT", 200, minimum=1, maximum=1000000
+                "DEMO_GLOBAL_DAILY_LIMIT", 100, minimum=1, maximum=1000000
             ),
             max_question_chars=_env_int(
                 "DEMO_MAX_QUESTION_CHARS", 500, minimum=20, maximum=4000
             ),
             max_top_k=_env_int(
-                "DEMO_MAX_TOP_K", 10, minimum=1, maximum=30
+                "DEMO_MAX_TOP_K", 20, minimum=1, maximum=30
             ),
             history_ttl_hours=_env_int(
                 "DEMO_HISTORY_TTL_HOURS", 24, minimum=1, maximum=720

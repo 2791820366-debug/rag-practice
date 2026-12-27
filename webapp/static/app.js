@@ -332,11 +332,6 @@ function addFeedbackRow(card, message) {
   good.dataset.rating = "good";
   bad.dataset.rating = "bad";
   const note = element("span", "feedback-note");
-  if (state.demoMode) {
-    good.disabled = true;
-    bad.disabled = true;
-    note.textContent = "公开 Demo 暂不开放反馈";
-  }
   row.append(good, bad, note);
   card.appendChild(row);
 
@@ -746,15 +741,11 @@ async function loadHealth() {
     state.demoMode = Boolean(health.demo_mode || health.read_only);
     state.demoLimits = health.demo_limits || {};
     document.body.classList.toggle("demo-mode", state.demoMode);
-    els.forceRetrieve.disabled = state.demoMode;
-    els.topK.disabled = state.demoMode;
     els.retryBanner.hidden = true;
     els.clearConversations.textContent = state.demoMode ? "清空我的记录" : "清空全部";
     if (state.demoMode) {
       const maxChars = Number(state.demoLimits.max_question_chars || 500);
-      const perMinute = Number(state.demoLimits.rate_per_minute || 6);
-      els.forceRetrieve.checked = false;
-      els.topK.value = "10";
+      const perMinute = Number(state.demoLimits.rate_per_minute || 3);
       els.input.maxLength = maxChars;
       els.input.placeholder = `输入问题，Enter 发送（公开 Demo 单次最多 ${maxChars} 字）`;
       els.healthText.textContent = `公开 Demo 就绪 · ${health.collection_count} 个 Chunk`;
@@ -995,7 +986,7 @@ function renderKbState(data) {
   els.kbModalEyebrow.textContent = readOnly ? "PUBLIC READ-ONLY DEMO" : "PERSISTENT KNOWLEDGE BASE";
   els.kbModalTitle.textContent = "持久知识库";
   els.kbModalDescription.textContent = readOnly
-    ? "这是公开只读体验版。管理控件仍然展示，但上传、更新、删除、反馈和强制重查均已禁用并置灰。"
+    ? "这是公开只读体验版。知识库管理入口仍然展示，但上传、更新和删除均已禁用并置灰；问答、反馈与检索控制可正常使用。"
     : "上传的文档会在后台解析、切块并写入共享知识库，生效后所有会话都可检索引用。";
   els.kbDropzone.classList.toggle("readonly", readOnly);
   els.kbDropzone.setAttribute("aria-disabled", readOnly ? "true" : "false");
