@@ -1,11 +1,13 @@
 # 文档问答助手 · Agentic RAG
 
-一个面向中文文档的 RAG 工作台：支持**本地管理版**与**公开只读 Demo 版**。网页上传 PDF 后，后台完成解析、视觉增强、结构感知切块与向量化；问答阶段通过三通道混合检索、语义路由、引用追溯、多轮改写、缓存和反馈重查给出有依据的回答。
+一个面向中文文档的 RAG 工作台：网页上传 PDF 后，后台完成解析、视觉增强、结构感知切块与向量化；问答阶段通过三通道混合检索、语义路由、引用追溯、多轮改写、缓存和反馈重查给出有依据的回答。
+
+![文档问答助手界面](docs/assets/interface-home.png)
 
 项目采用 **自带 API Key、本地保存数据** 的开源方式。仓库只包含源码、测试和配置示例，不包含作者的真实知识库、对话数据库、评测语料或任何密钥。
 
 > [!WARNING]
-> 默认本地模式面向**单用户、单管理员**，没有账号系统和公网级上传防护，请绑定 `127.0.0.1`。若要通过公网分享体验，请启用 `DEMO_READ_ONLY=true` 的公开只读 Demo 模式；它面向低流量演示，不等同于完整的多租户生产系统。
+> 当前版本面向**单用户、单管理员、本地自托管**。它没有账号系统和公网级上传防护，请保持绑定 `127.0.0.1`，不要在未经鉴权和加固的情况下直接暴露到公网。
 
 ## 功能概览
 
@@ -15,7 +17,6 @@
 - **多轮对话**：Router 支持直接回应、澄清、独立检索、历史改写检索与可信 feedback 触发的扩大重查。
 - **缓存与反馈**：完全重复的独立问题可命中答案缓存；点踩会使缓存失效并在下一轮扩大检索范围。
 - **会话管理**：历史会话持久化，支持重命名、单条删除和清空。
-- **公开只读体验**：访客匿名提问、查看自己的会话；知识库上传、更新、删除被禁用并置灰，问答、反馈与检索控制可用，并带请求频率与每日费用上限。
 
 ## 数据与安全边界
 
@@ -28,8 +29,6 @@
 - `.env`：三位供应商的 API Key 与本地运行配置。
 
 这些路径都已写入 `.gitignore`。`eval/` 也默认忽略，因为本地评测题和运行结果可能包含白皮书原文或模型输出。
-
-公开 Demo 应使用完全独立的环境变量、`KB_ID`、Chroma collection 和 `/data` 持久磁盘，不能挂载你的本地 `data/`，也不要将 Quick BI 白皮书放入公开 Demo。
 
 ### 开源仓库不包含的内容
 
@@ -87,92 +86,7 @@ python -m uvicorn webapp.main:app --host 127.0.0.1 --port 8000
 
 样例无需使用 Quick BI 白皮书，任何你有权处理的中文文字型 PDF 都可以用于首次验证。
 
-## 公开只读 Demo 与容器部署
-
-设置 `DEMO_READ_ONLY=true` 后，服务进入公开只读模式：
-
-- 后端拒绝知识库上传、更新、删除和任务查询接口；前端保留“知识库文档”等入口，但把上传、更新、删除控件禁用并置灰；
-- 每个浏览器获得签名的 HttpOnly 匿名访客 Cookie，只能列出、读取、重命名和删除自己的会话；
-- 保留强制重查、点踩使缓存失效和下一轮扩大检索能力；检索 Top-K 上限为 20，超过上限的 API 参数会被收敛到 20；
-- 按访客、客户端 IP 和全局三级限制每分钟/每日提问次数，默认上限：访客 6 次/分钟、12 次/天；单 IP 12 次/分钟、30 次/天；全站 100 次/天，达到上限返回 HTTP 429；
-- Demo 会话默认 24 小时无活动后清理，上游异常只向访客返回通用提示；
-- 仍保留缓存命中和引用展示，适合低流量作品演示。
-
-公开 Demo 中访客触发的 Router、Embedding 和最终回答都会使用**站点部署者配置的 API Key**；维护者预置 Demo 知识库时的 MinerU、VLM 和 Embedding 也使用部署者的 Key。因此访客每次提问、强制重查和反馈重查消耗的是站点所有者的供应商额度。访客不需要填写自己的 Key；设置每日全局上限就是为了给这笔费用封顶。
-
-配置模板见 [`deploy/demo.env.example`](deploy/demo.env.example)。必须由平台 Secret 提供三个供应商 Key 和随机 `DEMO_COOKIE_SECRET`，不要提交填写后的 `.env.demo`。
-
-### 本地验证容器
-
-```powershell
-Copy-Item deploy\demo.env.example .env.demo
-# 编辑 .env.demo，填写三个 API Key 和随机 DEMO_COOKIE_SECRET
-docker build -t rag-demo .
-docker volume create rag_demo_data
-```
-
-先把一份有权公开的 PDF 放到 `demo_seed\demo.pdf`，用同一个持久卷完成首次入库：
-
-```powershell
-docker run --rm -v rag_demo_data:/data -v "${PWD}\demo_seed:/seed:ro" `
-  --env-file .env.demo rag-demo `
-  python -m rag_core.knowledge.cli ingest /seed/demo.pdf --title "Demo 示例文档"
-```
-
-启动只读 Demo：
-
-```powershell
-docker run --rm -p 8000:8000 -v rag_demo_data:/data `
-  --env-file .env.demo rag-demo
-```
-
-### 部署到托管容器平台
-
-1. 在支持 Docker、持久磁盘和 Secret 环境变量的平台创建服务，并关联本 GitHub 仓库。
-2. 将持久磁盘挂载到 `/data`，按 `deploy/demo.env.example` 配置平台环境变量；`DEMO_COOKIE_SECURE=true`，副本数和 Uvicorn worker 都保持为 1。
-3. 用平台的一次性命令/控制台执行上面的 `rag_core.knowledge.cli ingest` 命令，向 `/data` 写入公开 Demo 文档；或者暂时设 `DEMO_READ_ONLY=false`、不公开地址，从网页上传文档后再改回 `true` 并重新部署。
-4. 健康检查使用 `/api/v1/health`，服务监听平台注入的 `PORT`。部署完成后把平台生成的 HTTPS 地址放到本 README 顶部。
-
-### 国内云服务器 / 轻量应用服务器
-
-如果境外托管平台支付不便，可使用阿里云轻量应用服务器、腾讯云轻量服务器等国内厂商产品。建议先选**中国香港或新加坡区域**，这样不必为公网域名办理中国大陆 ICP 备案；系统选 Ubuntu 22.04/24.04，内存至少 2 GB（Docker 构建时更稳）。
-
-安全组/防火墙只需放行 SSH，以及 TCP `80`、`443`（如需 HTTP/3 可再放行 UDP `443`）。仓库自带 `docker-compose.yml` 与 `deploy/Caddyfile`：Caddy 会自动申请 HTTPS 证书并反向代理到 FastAPI。
-
-在服务器上安装 Git、Docker Engine 和 Compose 插件后：
-
-```bash
-sudo mkdir -p /opt/rag-demo
-sudo chown "$USER":"$USER" /opt/rag-demo
-git clone https://github.com/2791820366-debug/rag-practice.git /opt/rag-demo
-cd /opt/rag-demo
-cp deploy/demo.env.example .env.demo
-nano .env.demo
-```
-
-在 `.env.demo` 中填写三个供应商 Key、随机 `DEMO_COOKIE_SECRET`，并把 `DEMO_DOMAIN` 设置成解析到服务器公网 IP 的主机名。没有自定义域名时，可使用 `公网IP.sslip.io`（例如 `47.242.1.2.sslip.io`），Caddy 会为该域名自动申请证书：
-
-```bash
-docker compose --env-file .env.demo up -d --build
-docker compose --env-file .env.demo ps
-docker compose --env-file .env.demo logs -f app
-```
-
-首次启动后可把公开 Demo PDF 复制进容器并预置知识库：
-
-```bash
-docker compose --env-file .env.demo cp ./demo_seed/demo.pdf app:/tmp/demo.pdf
-docker compose --env-file .env.demo exec app \
-  python -m rag_core.knowledge.cli ingest /tmp/demo.pdf --title "Demo 示例文档"
-```
-
-浏览器打开 `https://<DEMO_DOMAIN>` 即可。Compose 已固定 `DEMO_READ_ONLY=true`、`DEMO_COOKIE_SECURE=true` 和 `/data` 持久卷；重启服务器后数据仍在 `rag_demo_data` 卷中。若使用中国大陆区域，需要购买域名并按规定完成 ICP 备案，香港/新加坡区域则不涉及该步骤。
-
-限流计数和匿名 Cookie 签名密钥位于单进程内存中：重启会重置计数；需要更强防滥用时，应在平台边缘再加 WAF/CDN 限流。
-
 ## 网页上传流程
-
-> 以下流程用于**本地管理员模式**，以及维护者在部署前为 Demo 持久盘预置文档。启用 `DEMO_READ_ONLY=true` 后，公网访客不能触发上传、更新或删除；网页会保留管理入口，但相关控件禁用并置灰。
 
 ```text
 浏览器选择 PDF
@@ -249,8 +163,6 @@ python -m rag_core.knowledge.cli delete doc_xxxxxxxxxxxx
 
 FastAPI 自动文档位于 <http://127.0.0.1:8000/docs>。
 
-在公开只读 Demo 中，`POST /api/v1/kb/documents`、知识库任务/删除接口返回 403；问答、反馈、强制重查以及 Top-K 选择正常可用。会话 API 只返回当前匿名访客自己的记录，反馈也只能作用于该访客自己的回答。
-
 ## 检索与回答设计
 
 - Router 与最终回答使用 DeepSeek Flash；Router 严格输出结构化 JSON，结构错误会带着反馈修复，仍失败则安全回退普通检索。
@@ -274,14 +186,8 @@ rag-practice/
 │  └─ service.py
 ├─ webapp/
 │  ├─ main.py             # FastAPI 路由与同源校验
-│  ├─ demo.py             # 只读 Demo 设置、访客 Cookie、内存限流
 │  ├─ kb_upload.py        # 上传校验、持久任务队列、worker
 │  └─ static/             # 原生 HTML / CSS / JS 单页界面
-├─ deploy/demo.env.example    # 公开 Demo 环境变量模板
-├─ deploy/Caddyfile           # 国内云服务器自动 HTTPS 反向代理
-├─ docker-compose.yml         # FastAPI + Caddy + 持久卷
-├─ Dockerfile
-├─ .dockerignore
 ├─ enrich_content_list_v2.py  # MinerU + VLM 增强
 ├─ build_chunks.py            # 标准化与结构感知切块
 ├─ build_vector_index.py      # Embedding 与 Chroma 构建助手
@@ -297,11 +203,11 @@ rag-practice/
 python -m unittest discover -s tests -v
 ```
 
-测试全部使用 mock 的 MinerU、VLM、Embedding 与内存 Chroma 替身，不读取 `.env`、不访问外网、不调用付费 API。覆盖多轮路由策略、三通道检索、缓存/反馈、会话管理、知识库版本切换、网页上传闭环，以及公开 Demo 的只读拒绝、匿名访客会话隔离、越权访问拒绝和访客/全局额度限制。
+测试全部使用 mock 的 MinerU、VLM、Embedding 与内存 Chroma 替身，不读取 `.env`、不访问外网、不调用付费 API。覆盖多轮路由策略、三通道检索、缓存/反馈、会话管理与知识库版本切换，以及网页上传的排队、成功、重复跳过、更新、校验拒绝、跨站拒绝与删除。
 
 ## 已知限制
 
-- 公开 Demo 是低流量匿名体验，不是完整多租户生产系统：没有账号、RBAC、租户、按文档 ACL、分布式队列或病毒扫描；限流为单进程内存计数，不计入多副本部署。
+- 当前不是多用户或公网服务：没有账号、RBAC、租户、按文档 ACL、分布式队列、病毒扫描或公网防护。
 - 网页上传仅验证 PDF；扫描件 OCR、超长文档、复杂表格效果取决于 MinerU/VLM 配置与文档质量。
 - 后台任务队列存在进程内，Web 重启会丢失未开始的排队任务。
 - 所有 active 文档共享同一 collection 与 BM25；暂不支持多个知识库管理界面。
