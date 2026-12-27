@@ -43,6 +43,7 @@ const els = {
   kbModalEyebrow: document.getElementById("kb-modal-eyebrow"),
   kbModalTitle: document.getElementById("kb-modal-title"),
   kbModalDescription: document.getElementById("kb-modal-description"),
+  kbReadonlyBanner: document.getElementById("kb-readonly-banner"),
   kbUploadSection: document.getElementById("kb-upload-section"),
   kbJobsSection: document.getElementById("kb-jobs-section"),
   kbDropzone: document.getElementById("kb-dropzone"),
@@ -322,7 +323,7 @@ function makeMetaBadge(route, message) {
 
 function addFeedbackRow(card, message) {
   const messageId = message.id || message.assistant_message_id;
-  if (state.demoMode || !messageId || message.role === "user") return;
+  if (!messageId || message.role === "user") return;
   const row = element("div", "feedback-row");
   const good = element("button", "feedback-btn good", "有帮助");
   const bad = element("button", "feedback-btn bad", "答错了 / 没解决");
@@ -331,6 +332,11 @@ function addFeedbackRow(card, message) {
   good.dataset.rating = "good";
   bad.dataset.rating = "bad";
   const note = element("span", "feedback-note");
+  if (state.demoMode) {
+    good.disabled = true;
+    bad.disabled = true;
+    note.textContent = "公开 Demo 暂不开放反馈";
+  }
   row.append(good, bad, note);
   card.appendChild(row);
 
@@ -740,15 +746,15 @@ async function loadHealth() {
     state.demoMode = Boolean(health.demo_mode || health.read_only);
     state.demoLimits = health.demo_limits || {};
     document.body.classList.toggle("demo-mode", state.demoMode);
-    const forceLabel = els.forceRetrieve.closest(".toggle-label");
-    const topKLabel = els.topK.closest(".select-label");
-    if (forceLabel) forceLabel.hidden = state.demoMode;
-    if (topKLabel) topKLabel.hidden = state.demoMode;
+    els.forceRetrieve.disabled = state.demoMode;
+    els.topK.disabled = state.demoMode;
     els.retryBanner.hidden = true;
     els.clearConversations.textContent = state.demoMode ? "清空我的记录" : "清空全部";
     if (state.demoMode) {
       const maxChars = Number(state.demoLimits.max_question_chars || 500);
       const perMinute = Number(state.demoLimits.rate_per_minute || 6);
+      els.forceRetrieve.checked = false;
+      els.topK.value = "10";
       els.input.maxLength = maxChars;
       els.input.placeholder = `输入问题，Enter 发送（公开 Demo 单次最多 ${maxChars} 字）`;
       els.healthText.textContent = `公开 Demo 就绪 · ${health.collection_count} 个 Chunk`;
@@ -792,7 +798,8 @@ function kbBadge(status) {
 }
 
 function updateKbUploadButton() {
-  els.kbUpload.disabled = !state.kbSelectedFile || state.kbUploading;
+  const readOnly = Boolean(state.demoMode || state.kbData.read_only || state.kbData.limits?.read_only);
+  els.kbUpload.disabled = readOnly || !state.kbSelectedFile || state.kbUploading;
 }
 
 function resetKbFileSelection() {
@@ -805,7 +812,8 @@ function resetKbFileSelection() {
 }
 
 function setKbFile(file) {
-  if (!file || state.kbUploading) return;
+  const readOnly = Boolean(state.demoMode || state.kbData.read_only || state.kbData.limits?.read_only);
+  if (!file || state.kbUploading || readOnly) return;
   if (!file.name.toLowerCase().endsWith(".pdf")) {
     toast("网页上传当前只支持 PDF 文件", "error");
     resetKbFileSelection();
@@ -833,7 +841,8 @@ function leaveKbUpdateMode(clearTitle = true) {
 }
 
 function beginKbUpdate(document) {
-  if (state.kbUploading) return;
+  const readOnly = Boolean(state.demoMode || state.kbData.read_only || state.kbData.limits?.read_only);
+  if (state.kbUploading || readOnly) return;
   leaveKbUpdateMode(false);
   state.kbUpdateDocumentId = document.id;
   els.kbUpdateBanner.hidden = false;
@@ -847,7 +856,13 @@ function renderKbJobs(jobs) {
   els.kbJobCount.textContent = String(items.length);
   els.kbJobList.replaceChildren();
   if (!items.length) {
-    els.kbJobList.appendChild(element("div", "kb-empty", "暂无入库任务。选择一份 PDF 后，这里会显示解析、切块和向量化进度。"));
+    els.kbJobList.appendChild(element(
+      "div",
+      "kb-empty",
+      state.kbData.read_only
+        ? "公开只读 Demo 不开放入库任务操作。"
+        : "暂无入库任务。选择一份 PDF 后，这里会显示解析、切块和向量化进度。",
+    ));
     return;
   }
   const docsById = new Map((state.kbData.documents || []).map((item) => [item.id, item]));
@@ -940,24 +955,24 @@ function renderKbDocuments(documents, jobs) {
     main.appendChild(element("div", "kb-doc-meta", `${document.id} · ${revision} · ${chunks} 个 Chunk · 更新于 ${formatDateTime(document.updated_at)}`));
     card.appendChild(main);
 
-    if (!readOnly) {
-      const actions = element("div", "kb-doc-actions");
-      const docBusy = jobItems.some(
-        (job) => job.document_id === document.id && (job.status === "queued" || job.status === "running"),
-      );
-      const update = element("button", "kb-doc-action", "更新版本");
-      update.type = "button";
-      update.disabled = state.kbUploading || docBusy;
-      if (docBusy) update.title = "该文档正在入库";
-      update.addEventListener("click", () => beginKbUpdate(document));
-      const remove = element("button", "kb-doc-action danger", "删除");
-      remove.type = "button";
-      remove.disabled = state.kbUploading || anyJobBusy;
-      if (anyJobBusy) remove.title = "请等待当前入库任务完成后再删除";
-      remove.addEventListener("click", () => deleteKbDocument(document));
-      actions.append(update, remove);
-      card.appendChild(actions);
-    }
+    const actions = element("div", "kb-doc-actions");
+    const docBusy = jobItems.some(
+      (job) => job.document_id === document.id && (job.status === "queued" || job.status === "running"),
+    );
+    const update = element("button", "kb-doc-action", "更新版本");
+    update.type = "button";
+    update.disabled = readOnly || state.kbUploading || docBusy;
+    if (readOnly) update.title = "公开 Demo 为只读模式，不能更新文档";
+    else if (docBusy) update.title = "该文档正在入库";
+    update.addEventListener("click", () => beginKbUpdate(document));
+    const remove = element("button", "kb-doc-action danger", "删除");
+    remove.type = "button";
+    remove.disabled = readOnly || state.kbUploading || anyJobBusy;
+    if (readOnly) remove.title = "公开 Demo 为只读模式，不能删除文档";
+    else if (anyJobBusy) remove.title = "请等待当前入库任务完成后再删除";
+    remove.addEventListener("click", () => deleteKbDocument(document));
+    actions.append(update, remove);
+    card.appendChild(actions);
     els.kbDocList.appendChild(card);
   }
 }
@@ -973,15 +988,29 @@ function renderKbState(data) {
   const maxMb = Number(state.kbData.limits.max_upload_mb || 50);
   const readOnly = Boolean(state.demoMode || data.mode === "read_only" || state.kbData.limits.read_only);
   state.kbData.read_only = readOnly;
-  els.kbUploadSection.hidden = readOnly;
-  els.kbJobsSection.hidden = readOnly;
-  els.kbEntryLabel.textContent = readOnly ? "Demo 知识库" : "知识库文档";
+  els.kbReadonlyBanner.hidden = !readOnly;
+  els.kbUploadSection.hidden = false;
+  els.kbJobsSection.hidden = false;
+  els.kbEntryLabel.textContent = "知识库文档";
   els.kbModalEyebrow.textContent = readOnly ? "PUBLIC READ-ONLY DEMO" : "PERSISTENT KNOWLEDGE BASE";
-  els.kbModalTitle.textContent = readOnly ? "Demo 知识库" : "持久知识库";
+  els.kbModalTitle.textContent = "持久知识库";
   els.kbModalDescription.textContent = readOnly
-    ? "这是公开只读体验版的知识库。访客可以提问和查看自己的会话，但不能上传、更新或删除文档。"
+    ? "这是公开只读体验版。管理控件仍然展示，但上传、更新、删除、反馈和强制重查均已禁用并置灰。"
     : "上传的文档会在后台解析、切块并写入共享知识库，生效后所有会话都可检索引用。";
+  els.kbDropzone.classList.toggle("readonly", readOnly);
+  els.kbDropzone.setAttribute("aria-disabled", readOnly ? "true" : "false");
+  els.kbFileInput.disabled = readOnly;
+  els.kbDocTitle.disabled = readOnly;
+  if (readOnly) {
+    els.kbDropzone.classList.remove("dragging", "has-file");
+    els.kbFileName.textContent = "公开 Demo：文档上传已禁用";
+    els.kbFileMeta.textContent = "当前为只读体验模式，不能选择或拖入文件";
+  } else if (!state.kbSelectedFile) {
+    resetKbFileSelection();
+  }
+  els.kbUpload.textContent = readOnly ? "只读模式 · 已禁用" : "解析并入库";
   els.kbMaxSize.textContent = String(maxMb);
+  updateKbUploadButton();
   renderKbJobs(state.kbData.jobs);
   renderKbDocuments(state.kbData.documents, state.kbData.jobs);
 }
@@ -1036,7 +1065,8 @@ function closeKbModal() {
 }
 
 async function submitKbUpload() {
-  if (state.kbUploading || !state.kbSelectedFile) return;
+  const readOnly = Boolean(state.demoMode || state.kbData.read_only || state.kbData.limits?.read_only);
+  if (readOnly || state.kbUploading || !state.kbSelectedFile) return;
   state.kbUploading = true;
   updateKbUploadButton();
   els.kbUpload.textContent = "正在上传…";
@@ -1065,9 +1095,10 @@ async function submitKbUpload() {
     }
   } finally {
     state.kbUploading = false;
-    els.kbUpload.textContent = "解析并入库";
-    els.kbFileInput.disabled = false;
-    els.kbDocTitle.disabled = false;
+    const finalReadOnly = Boolean(state.demoMode || state.kbData.read_only || state.kbData.limits?.read_only);
+    els.kbUpload.textContent = finalReadOnly ? "只读模式 · 已禁用" : "解析并入库";
+    els.kbFileInput.disabled = finalReadOnly;
+    els.kbDocTitle.disabled = finalReadOnly;
     updateKbUploadButton();
     renderKbDocuments(state.kbData.documents, state.kbData.jobs);
     scheduleKbPoll();

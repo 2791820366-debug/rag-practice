@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>文档问答助手</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261226-demo">
+  <link rel="stylesheet" href="/static/styles.css?v=20261227-disabled">
 </head>
 <body>
   <div class="app-shell">
@@ -126,6 +126,9 @@
 
       <div class="kb-modal-body">
         <section class="kb-upload-card" id="kb-upload-section">
+          <div class="kb-readonly-banner" id="kb-readonly-banner" hidden>
+            公开只读 Demo：文档管理入口仍然展示，但上传、更新和删除均已禁用。
+          </div>
           <div class="kb-update-banner" id="kb-update-banner" hidden>
             <span id="kb-update-text"></span>
             <button id="kb-cancel-update" type="button">改为上传新文档</button>
@@ -176,6 +179,6 @@
   </div>
 
   <div class="toast-stack" id="toast-stack" aria-live="assertive"></div>
-  <script src="/static/app.js?v=20261226-demo" defer></script>
+  <script src="/static/app.js?v=20261227-disabled" defer></script>
 </body>
 </html>

@@ -81,6 +81,12 @@ class DemoModeTests(unittest.TestCase):
         self.assertTrue(health.json()["demo_mode"])
         self.assertTrue(health.json()["read_only"])
         self.assertIn("rag_demo_visitor", self.client_a.cookies)
+        home = self.client_a.get("/")
+        self.assertIn('id="kb-readonly-banner"', home.text)
+        self.assertIn('id="kb-entry-label"', home.text)
+        script = self.client_a.get("/static/app.js").text
+        self.assertIn("公开 Demo 为只读模式，不能更新文档", script)
+        self.assertIn("公开 Demo 为只读模式，不能删除文档", script)
 
         state = self.client_a.get("/api/v1/kb")
         self.assertEqual(state.status_code, 200)
