@@ -133,6 +133,41 @@ docker run --rm -p 8000:8000 -v rag_demo_data:/data `
 3. 用平台的一次性命令/控制台执行上面的 `rag_core.knowledge.cli ingest` 命令，向 `/data` 写入公开 Demo 文档；或者暂时设 `DEMO_READ_ONLY=false`、不公开地址，从网页上传文档后再改回 `true` 并重新部署。
 4. 健康检查使用 `/api/v1/health`，服务监听平台注入的 `PORT`。部署完成后把平台生成的 HTTPS 地址放到本 README 顶部。
 
+### 国内云服务器 / 轻量应用服务器
+
+如果境外托管平台支付不便，可使用阿里云轻量应用服务器、腾讯云轻量服务器等国内厂商产品。建议先选**中国香港或新加坡区域**，这样不必为公网域名办理中国大陆 ICP 备案；系统选 Ubuntu 22.04/24.04，内存至少 2 GB（Docker 构建时更稳）。
+
+安全组/防火墙只需放行 SSH，以及 TCP `80`、`443`（如需 HTTP/3 可再放行 UDP `443`）。仓库自带 `docker-compose.yml` 与 `deploy/Caddyfile`：Caddy 会自动申请 HTTPS 证书并反向代理到 FastAPI。
+
+在服务器上安装 Git、Docker Engine 和 Compose 插件后：
+
+```bash
+sudo mkdir -p /opt/rag-demo
+sudo chown "$USER":"$USER" /opt/rag-demo
+git clone https://github.com/2791820366-debug/rag-practice.git /opt/rag-demo
+cd /opt/rag-demo
+cp deploy/demo.env.example .env.demo
+nano .env.demo
+```
+
+在 `.env.demo` 中填写三个供应商 Key、随机 `DEMO_COOKIE_SECRET`，并把 `DEMO_DOMAIN` 设置成解析到服务器公网 IP 的主机名。没有自定义域名时，可使用 `公网IP.sslip.io`（例如 `47.242.1.2.sslip.io`），Caddy 会为该域名自动申请证书：
+
+```bash
+docker compose --env-file .env.demo up -d --build
+docker compose --env-file .env.demo ps
+docker compose --env-file .env.demo logs -f app
+```
+
+首次启动后可把公开 Demo PDF 复制进容器并预置知识库：
+
+```bash
+docker compose --env-file .env.demo cp ./demo_seed/demo.pdf app:/tmp/demo.pdf
+docker compose --env-file .env.demo exec app \
+  python -m rag_core.knowledge.cli ingest /tmp/demo.pdf --title "Demo 示例文档"
+```
+
+浏览器打开 `https://<DEMO_DOMAIN>` 即可。Compose 已固定 `DEMO_READ_ONLY=true`、`DEMO_COOKIE_SECURE=true` 和 `/data` 持久卷；重启服务器后数据仍在 `rag_demo_data` 卷中。若使用中国大陆区域，需要购买域名并按规定完成 ICP 备案，香港/新加坡区域则不涉及该步骤。
+
 限流计数和匿名 Cookie 签名密钥位于单进程内存中：重启会重置计数；需要更强防滥用时，应在平台边缘再加 WAF/CDN 限流。
 
 ## 网页上传流程
@@ -243,6 +278,8 @@ rag-practice/
 │  ├─ kb_upload.py        # 上传校验、持久任务队列、worker
 │  └─ static/             # 原生 HTML / CSS / JS 单页界面
 ├─ deploy/demo.env.example    # 公开 Demo 环境变量模板
+├─ deploy/Caddyfile           # 国内云服务器自动 HTTPS 反向代理
+├─ docker-compose.yml         # FastAPI + Caddy + 持久卷
 ├─ Dockerfile
 ├─ .dockerignore
 ├─ enrich_content_list_v2.py  # MinerU + VLM 增强

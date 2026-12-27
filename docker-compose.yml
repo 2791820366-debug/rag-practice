@@ -1,0 +1,40 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - .env.demo
+    environment:
+      DEMO_READ_ONLY: "true"
+      DEMO_COOKIE_SECURE: "true"
+      DEMO_TRUST_PROXY_HEADERS: "true"
+      HISTORY_DB_PATH: /data/app.db
+      KB_DATA_DIR: /data/kb
+      CHROMA_PERSIST_DIR: /data/index/chroma
+      RAG_OUTPUT_DIR: /data/rag_output
+      MINERU_OUTPUT_DIR: /data/mineru_output
+    volumes:
+      - rag_demo_data:/data
+    expose:
+      - "8000"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DEMO_DOMAIN: ${DEMO_DOMAIN:?Set DEMO_DOMAIN in .env.demo}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+
+volumes:
+  rag_demo_data:
+  caddy_data:
+  caddy_config:
