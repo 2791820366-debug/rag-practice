@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>文档问答助手</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261226-kb">
+  <link rel="stylesheet" href="/static/styles.css?v=20261226-demo">
 </head>
 <body>
   <div class="app-shell">
@@ -25,7 +25,7 @@
       </button>
       <button class="kb-entry-btn" id="kb-open-btn" type="button">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.5h5.2c1 0 1.8.8 1.8 1.8v11.2c0-1-.8-1.8-1.8-1.8H5z"/><path d="M19 5.5h-5.2c-1 0-1.8.8-1.8 1.8v11.2c0-1 .8-1.8 1.8-1.8H19z"/></svg>
-        <span>知识库文档</span>
+        <span id="kb-entry-label">知识库文档</span>
         <span class="kb-entry-count" id="kb-count">—</span>
       </button>
 
@@ -117,15 +117,15 @@
     <section class="kb-modal" role="dialog" aria-modal="true" aria-labelledby="kb-modal-title">
       <header class="kb-modal-header">
         <div>
-          <span class="kb-eyebrow">PERSISTENT KNOWLEDGE BASE</span>
+          <span class="kb-eyebrow" id="kb-modal-eyebrow">PERSISTENT KNOWLEDGE BASE</span>
           <h2 id="kb-modal-title">持久知识库</h2>
-          <p>上传的文档会在后台解析、切块并写入共享知识库，生效后所有会话都可检索引用。</p>
+          <p id="kb-modal-description">上传的文档会在后台解析、切块并写入共享知识库，生效后所有会话都可检索引用。</p>
         </div>
         <button class="kb-close-btn" id="kb-close-btn" type="button" aria-label="关闭知识库管理">×</button>
       </header>
 
       <div class="kb-modal-body">
-        <section class="kb-upload-card">
+        <section class="kb-upload-card" id="kb-upload-section">
           <div class="kb-update-banner" id="kb-update-banner" hidden>
             <span id="kb-update-text"></span>
             <button id="kb-cancel-update" type="button">改为上传新文档</button>
@@ -150,7 +150,7 @@
           <p class="kb-upload-hint">文件上限 <span id="kb-max-size">50</span> MB。解析过程可能持续数分钟，可关闭窗口，任务会在后台继续。</p>
         </section>
 
-        <section class="kb-section">
+        <section class="kb-section" id="kb-jobs-section">
           <div class="kb-section-head">
             <div>
               <h3>处理任务</h3>
@@ -176,6 +176,6 @@
   </div>
 
   <div class="toast-stack" id="toast-stack" aria-live="assertive"></div>
-  <script src="/static/app.js?v=20261226-kb" defer></script>
+  <script src="/static/app.js?v=20261226-demo" defer></script>
 </body>
 </html>

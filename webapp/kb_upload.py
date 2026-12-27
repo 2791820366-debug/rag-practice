@@ -246,9 +246,11 @@ class KnowledgeUploadManager:
             "documents": documents,
             "jobs": jobs,
             "active_chunks": len(self.store.get_active_chunks()),
+            "mode": "local",
             "limits": {
                 "max_upload_mb": self.max_upload_mb,
                 "max_pending_jobs": self.max_pending_jobs,
+                "read_only": False,
             },
         }
 

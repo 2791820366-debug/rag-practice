@@ -137,9 +137,8 @@ class Config:
 
     @classmethod
     def load(cls) -> "Config":
-        if not ENV_PATH.exists():
-            raise FileNotFoundError(f"缺少配置文件：{ENV_PATH}")
-        load_env_file(ENV_PATH)
+        if ENV_PATH.exists():
+            load_env_file(ENV_PATH)
         output_dir = env_path("RAG_OUTPUT_DIR", "data/rag_output")
         raw_chunks = os.getenv("CHUNKS_JSONL_PATH", "").strip()
         max_context_chars = env_int("ONLINE_MAX_CONTEXT_CHARS", 6000, 500, 100000)

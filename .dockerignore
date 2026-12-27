@@ -1,0 +1,15 @@
+.git
+.github
+.env
+.env.*
+data
+eval
+tests
+__pycache__
+**/__pycache__
+*.py[cod]
+.pytest_cache
+.venv
+*.log
+README.md
+LICENSE

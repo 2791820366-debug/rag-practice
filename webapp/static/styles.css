@@ -310,6 +310,11 @@ button { cursor: pointer; }
 
 body.modal-open { overflow: hidden; }
 .kb-modal-backdrop[hidden], .kb-update-banner[hidden] { display: none !important; }
+.kb-upload-card[hidden], .kb-section[hidden], .toggle-label[hidden], .select-label[hidden] { display: none !important; }
+body.demo-mode .topbar {
+  background:
+    linear-gradient(90deg, rgba(236,253,245,.82), rgba(255,255,255,.78) 48%);
+}
 .kb-modal-backdrop {
   position: fixed; inset: 0; z-index: 90; display: flex; align-items: center;
   justify-content: center; padding: 24px; background: rgba(12,18,38,.52);

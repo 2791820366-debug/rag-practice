@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 import traceback
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -13,8 +15,18 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Upload
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from rag_core.knowledge.store import KnowledgeBaseStore
 from rag_core.service import RagService
+from rag_core.storage.database import Database
 
+from .demo import (
+    VISITOR_COOKIE_NAME,
+    COOKIE_MAX_AGE_SECONDS,
+    get_demo_rate_limiter,
+    get_demo_settings,
+    resolve_client_ip,
+    verify_or_create_visitor,
+)
 from .kb_upload import KnowledgeUploadManager, UploadError
 from .schemas import ChatRequest, FeedbackRequest, RenameConversationRequest
 
@@ -22,6 +34,8 @@ from .schemas import ChatRequest, FeedbackRequest, RenameConversationRequest
 ROOT = Path(__file__).resolve().parent
 STATIC_DIR = ROOT / "static"
 SERVICE_LOCK = threading.RLock()
+DEMO_CLEANUP_LOCK = threading.Lock()
+LAST_DEMO_CLEANUP = 0.0
 
 app = FastAPI(
     title="文档问答助手",
@@ -41,6 +55,34 @@ async def disable_frontend_cache(request: Request, call_next):
     return response
 
 
+@app.middleware("http")
+async def attach_demo_visitor(request: Request, call_next):
+    settings = get_demo_settings()
+    new_cookie: str | None = None
+    if settings.read_only:
+        visitor_id, new_cookie = verify_or_create_visitor(
+            request.cookies.get(VISITOR_COOKIE_NAME),
+            settings.cookie_secret,
+        )
+        request.state.visitor_id = visitor_id
+        request.state.client_ip = resolve_client_ip(request, settings)
+    else:
+        request.state.visitor_id = None
+        request.state.client_ip = None
+    response = await call_next(request)
+    if new_cookie:
+        response.set_cookie(
+            key=VISITOR_COOKIE_NAME,
+            value=new_cookie,
+            max_age=COOKIE_MAX_AGE_SECONDS,
+            httponly=True,
+            secure=settings.cookie_secure,
+            samesite="lax",
+            path="/",
+        )
+    return response
+
+
 @lru_cache(maxsize=1)
 def get_service() -> RagService:
     return RagService()
@@ -49,6 +91,83 @@ def get_service() -> RagService:
 @lru_cache(maxsize=1)
 def get_upload_manager() -> KnowledgeUploadManager:
     return KnowledgeUploadManager()
+
+
+def get_optional_upload_manager() -> KnowledgeUploadManager | None:
+    if get_demo_settings().read_only:
+        return None
+    return get_upload_manager()
+
+
+def _request_visitor_id(request: Request) -> str | None:
+    return getattr(request.state, "visitor_id", None)
+
+
+def _demo_error_detail(default: str, error: Exception | None = None) -> str:
+    if get_demo_settings().read_only:
+        return "服务暂时不可用，请稍后重试"
+    return f"{default}：{error}" if error is not None else default
+
+
+def _read_only_snapshot(
+    service: RagService,
+    settings: object,
+) -> dict:
+    store = getattr(service.backend, "store", None)
+    if store is None:
+        store = KnowledgeBaseStore(
+            Database(service.core.db_path), service.core.kb_id
+        )
+    try:
+        kb = store.get_kb()
+    except RuntimeError:
+        kb = None
+    documents = [
+        item
+        for item in store.list_documents()
+        if item.get("status") != "deleted"
+    ]
+    try:
+        active_chunks = len(store.get_active_chunks())
+    except Exception:
+        active_chunks = 0
+    limits = dict(settings.public_limits())  # type: ignore[attr-defined]
+    limits.update(
+        {
+            "max_upload_mb": 0,
+            "max_pending_jobs": 0,
+        }
+    )
+    return {
+        "kb": kb,
+        "documents": documents,
+        "jobs": [],
+        "active_chunks": active_chunks,
+        "mode": "read_only",
+        "limits": limits,
+    }
+
+
+def _maybe_cleanup_demo_history(
+    service: RagService,
+    settings: object,
+) -> None:
+    if not getattr(settings, "read_only", False):
+        return
+    global LAST_DEMO_CLEANUP
+    now = time.monotonic()
+    with DEMO_CLEANUP_LOCK:
+        if now - LAST_DEMO_CLEANUP < 600:
+            return
+        LAST_DEMO_CLEANUP = now
+    ttl_hours = int(getattr(settings, "history_ttl_hours", 24))
+    cutoff = (
+        datetime.now(timezone.utc) - timedelta(hours=ttl_hours)
+    ).isoformat(timespec="seconds")
+    try:
+        service.history.delete_expired_demo_conversations(cutoff)
+    except Exception:
+        traceback.print_exc()
 
 
 def require_same_origin(request: Request) -> None:
@@ -75,13 +194,17 @@ def index() -> FileResponse:
 
 @app.get("/api/v1/health")
 def health(service: RagService = Depends(get_service)) -> dict:
+    settings = get_demo_settings()
     with SERVICE_LOCK:
         try:
             collection_count = service.backend.collection.count()
             conversations = service.history.list_conversations(limit=1)
             db_ok = isinstance(conversations, list)
         except Exception as exc:
-            raise HTTPException(status_code=503, detail=f"服务未就绪：{exc}") from exc
+            raise HTTPException(
+                status_code=503,
+                detail=_demo_error_detail("服务未就绪", exc),
+            ) from exc
     return {
         "status": "ok",
         "kb_id": service.kb_id,
@@ -93,15 +216,22 @@ def health(service: RagService = Depends(get_service)) -> dict:
         "sqlite_ok": db_ok,
         "expanded_top_k": service.core.expanded_top_k,
         "cache_ttl_hours": service.core.cache_ttl_hours,
+        "demo_mode": settings.read_only,
+        "read_only": settings.read_only,
+        "demo_limits": settings.public_limits(),
     }
 
 
 @app.get("/api/v1/kb")
 def knowledge_base_state(
     service: RagService = Depends(get_service),
-    manager: KnowledgeUploadManager = Depends(get_upload_manager),
+    manager: KnowledgeUploadManager | None = Depends(get_optional_upload_manager),
 ) -> dict:
-    del service  # 依赖初始化确保空数据库也已登记当前知识库。
+    settings = get_demo_settings()
+    if settings.read_only:
+        return _read_only_snapshot(service, settings)
+    if manager is None:
+        manager = get_upload_manager()
     return manager.snapshot()
 
 
@@ -110,9 +240,13 @@ async def upload_knowledge_document(
     file: UploadFile = File(...),
     title: str = Form(default=""),
     document_id: str = Form(default=""),
-    manager: KnowledgeUploadManager = Depends(get_upload_manager),
+    manager: KnowledgeUploadManager | None = Depends(get_optional_upload_manager),
     _: None = Depends(require_same_origin),
 ) -> dict:
+    if get_demo_settings().read_only:
+        raise HTTPException(status_code=403, detail="公开 Demo 为只读模式，不开放文档上传")
+    if manager is None:
+        manager = get_upload_manager()
     try:
         return await manager.submit(
             file,
@@ -131,8 +265,12 @@ async def upload_knowledge_document(
 @app.get("/api/v1/kb/jobs/{job_id}")
 def knowledge_ingestion_job(
     job_id: str,
-    manager: KnowledgeUploadManager = Depends(get_upload_manager),
+    manager: KnowledgeUploadManager | None = Depends(get_optional_upload_manager),
 ) -> dict:
+    if get_demo_settings().read_only:
+        raise HTTPException(status_code=403, detail="公开 Demo 不提供入库任务接口")
+    if manager is None:
+        manager = get_upload_manager()
     job = manager.get_job(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="入库任务不存在")
@@ -143,10 +281,14 @@ def knowledge_ingestion_job(
 def delete_knowledge_document(
     document_id: str,
     service: RagService = Depends(get_service),
-    manager: KnowledgeUploadManager = Depends(get_upload_manager),
+    manager: KnowledgeUploadManager | None = Depends(get_optional_upload_manager),
     _: None = Depends(require_same_origin),
 ) -> dict:
     del service
+    if get_demo_settings().read_only:
+        raise HTTPException(status_code=403, detail="公开 Demo 为只读模式，不开放文档删除")
+    if manager is None:
+        manager = get_upload_manager()
     try:
         with SERVICE_LOCK:
             return manager.delete_document(document_id)
@@ -159,50 +301,97 @@ def delete_knowledge_document(
 
 @app.post("/api/v1/chat")
 def chat(
-    request: ChatRequest,
+    payload: ChatRequest,
+    request: Request,
     service: RagService = Depends(get_service),
 ) -> dict:
+    settings = get_demo_settings()
+    visitor_id = _request_visitor_id(request)
+    demo_mode = settings.read_only and visitor_id is not None
+    force_retrieve = payload.force_retrieve
+    negative_feedback = payload.negative_feedback
+    top_k = payload.top_k
+    if demo_mode:
+        question = payload.question.strip()
+        if not question:
+            raise HTTPException(status_code=400, detail="问题不能为空")
+        if len(question) > settings.max_question_chars:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Demo 问题不能超过 {settings.max_question_chars} 个字符",
+            )
+        decision = get_demo_rate_limiter().consume(
+            visitor_id,
+            str(getattr(request.state, "client_ip", "unknown")),
+        )
+        if not decision.allowed:
+            raise HTTPException(
+                status_code=429,
+                detail=decision.detail,
+                headers={"Retry-After": str(decision.retry_after)},
+            )
+        force_retrieve = False
+        negative_feedback = False
+        top_k = min(top_k or settings.max_top_k, settings.max_top_k)
     try:
         with SERVICE_LOCK:
+            if demo_mode:
+                _maybe_cleanup_demo_history(service, settings)
             return service.ask(
-                request.question,
-                conversation_id=request.conversation_id,
-                force_retrieve=request.force_retrieve,
-                negative_feedback=request.negative_feedback,
-                top_k=request.top_k,
+                payload.question,
+                conversation_id=payload.conversation_id,
+                force_retrieve=force_retrieve,
+                negative_feedback=negative_feedback,
+                top_k=top_k,
+                visitor_id=visitor_id,
             )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         traceback.print_exc()
-        raise HTTPException(status_code=502, detail=f"问答失败：{exc}") from exc
+        raise HTTPException(
+            status_code=502,
+            detail=_demo_error_detail("问答失败", exc),
+        ) from exc
 
 
 @app.get("/api/v1/conversations")
 def conversations(
+    request: Request,
     limit: int = 50,
     service: RagService = Depends(get_service),
 ) -> dict:
     limit = max(1, min(limit, 200))
-    return {"items": service.history.list_conversations(limit=limit)}
+    visitor_id = _request_visitor_id(request)
+    return {
+        "items": service.history.list_conversations(
+            limit=limit, visitor_id=visitor_id
+        )
+    }
 
 
 @app.delete("/api/v1/conversations")
 def delete_all_conversations(
+    request: Request,
     service: RagService = Depends(get_service),
 ) -> dict:
+    visitor_id = _request_visitor_id(request)
     with SERVICE_LOCK:
-        deleted = service.history.delete_all_conversations()
+        deleted = service.history.delete_all_conversations(visitor_id=visitor_id)
     return {"ok": True, "deleted": deleted}
 
 
 @app.delete("/api/v1/conversations/{conversation_id}")
 def delete_conversation(
     conversation_id: str,
+    request: Request,
     service: RagService = Depends(get_service),
 ) -> dict:
+    visitor_id = _request_visitor_id(request)
     with SERVICE_LOCK:
-        deleted = service.history.delete_conversation(conversation_id)
+        deleted = service.history.delete_conversation(
+            conversation_id, visitor_id=visitor_id
+        )
     if not deleted:
         raise HTTPException(status_code=404, detail="会话不存在")
     return {"ok": True, "conversation_id": conversation_id, "deleted": 1}
@@ -211,13 +400,15 @@ def delete_conversation(
 @app.patch("/api/v1/conversations/{conversation_id}")
 def rename_conversation(
     conversation_id: str,
-    request: RenameConversationRequest,
+    payload: RenameConversationRequest,
+    request: Request,
     service: RagService = Depends(get_service),
 ) -> dict:
+    visitor_id = _request_visitor_id(request)
     try:
         with SERVICE_LOCK:
             renamed = service.history.rename_conversation(
-                conversation_id, request.title
+                conversation_id, payload.title, visitor_id=visitor_id
             )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -226,16 +417,20 @@ def rename_conversation(
     return {
         "ok": True,
         "conversation_id": conversation_id,
-        "title": " ".join(request.title.strip().split())[:80],
+        "title": " ".join(payload.title.strip().split())[:80],
     }
 
 
 @app.get("/api/v1/conversations/{conversation_id}/messages")
 def conversation_messages(
     conversation_id: str,
+    request: Request,
     service: RagService = Depends(get_service),
 ) -> dict:
-    conversation = service.history.get_conversation(conversation_id)
+    visitor_id = _request_visitor_id(request)
+    conversation = service.history.get_conversation(
+        conversation_id, visitor_id=visitor_id
+    )
     if conversation is None:
         raise HTTPException(status_code=404, detail="会话不存在")
     messages = service.history.get_conversation_messages(conversation_id)
@@ -288,25 +483,33 @@ def conversation_messages(
 
 @app.post("/api/v1/feedback")
 def feedback(
-    request: FeedbackRequest,
+    payload: FeedbackRequest,
+    request: Request,
     service: RagService = Depends(get_service),
 ) -> dict:
+    visitor_id = _request_visitor_id(request)
+    if visitor_id is not None:
+        raise HTTPException(status_code=403, detail="公开 Demo 暂不开放反馈功能")
     try:
         with SERVICE_LOCK:
             service.record_feedback(
-                request.message_id,
-                1 if request.rating == "good" else -1,
-                request.reason,
+                payload.message_id,
+                1 if payload.rating == "good" else -1,
+                payload.reason,
+                visitor_id=visitor_id,
             )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         traceback.print_exc()
-        raise HTTPException(status_code=500, detail=f"反馈保存失败：{exc}") from exc
+        raise HTTPException(
+            status_code=500,
+            detail=_demo_error_detail("反馈保存失败", exc),
+        ) from exc
     return {
         "ok": True,
-        "message_id": request.message_id,
-        "rating": request.rating,
-        "cache_invalidated": request.rating == "bad",
-        "retry_next": request.rating == "bad",
+        "message_id": payload.message_id,
+        "rating": payload.rating,
+        "cache_invalidated": payload.rating == "bad",
+        "retry_next": payload.rating == "bad",
     }

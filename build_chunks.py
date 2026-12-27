@@ -106,9 +106,8 @@ class Config:
 
     @classmethod
     def load(cls) -> "Config":
-        if not ENV_PATH.exists():
-            raise FileNotFoundError(f"缺少配置文件：{ENV_PATH}")
-        load_env_file(ENV_PATH)
+        if ENV_PATH.exists():
+            load_env_file(ENV_PATH)
         output_dir = env_path("MINERU_OUTPUT_DIR", "data/mineru_output")
         raw_v2 = os.getenv("MINERU_V2_JSON_PATH", "").strip()
         v2_path = env_path("MINERU_V2_JSON_PATH", raw_v2) if raw_v2 else None

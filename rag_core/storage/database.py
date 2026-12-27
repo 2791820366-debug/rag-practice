@@ -10,6 +10,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS conversations (
     id TEXT PRIMARY KEY,
     kb_id TEXT NOT NULL,
+    visitor_id TEXT,
     title TEXT NOT NULL,
     active_root_query TEXT,
     pending_clarification INTEGER NOT NULL DEFAULT 0,
@@ -200,6 +201,7 @@ CREATE INDEX IF NOT EXISTS idx_kb_chunks_document
 
 MIGRATIONS = {
     "conversations": {
+        "visitor_id": "TEXT",
         "active_root_query": "TEXT",
         "pending_clarification": "INTEGER NOT NULL DEFAULT 0",
     },
@@ -267,5 +269,9 @@ class Database:
                         connection.execute(
                             f"ALTER TABLE {table} ADD COLUMN {column} {definition}"
                         )
+            connection.execute(
+                """CREATE INDEX IF NOT EXISTS idx_conversations_visitor_updated
+                   ON conversations(visitor_id, updated_at)"""
+            )
         finally:
             connection.close()

@@ -229,6 +229,7 @@ class RagService:
         force_retrieve: bool = False,
         negative_feedback: bool = False,
         top_k: int | None = None,
+        visitor_id: str | None = None,
     ) -> dict[str, Any]:
         """执行一轮在线问答。
 
@@ -252,7 +253,9 @@ class RagService:
             raise ValueError("top_k 必须在 1 到 50 之间")
 
         if conversation_id:
-            conversation = self.history.get_conversation(conversation_id)
+            conversation = self.history.get_conversation(
+                conversation_id, visitor_id=visitor_id
+            )
             if conversation is None:
                 raise ValueError(f"conversation_id 不存在：{conversation_id}")
             if conversation["kb_id"] != self.kb_id:
@@ -260,7 +263,9 @@ class RagService:
             active_root_query = conversation.get("active_root_query")
             pending_clarification = bool(conversation.get("pending_clarification"))
         else:
-            conversation_id = self.history.create_conversation(self.kb_id, question)
+            conversation_id = self.history.create_conversation(
+                self.kb_id, question, visitor_id=visitor_id
+            )
             active_root_query = None
             pending_clarification = False
 
@@ -719,10 +724,17 @@ class RagService:
         }
 
     def record_feedback(
-        self, message_id: str, rating: int, reason: str | None = None
+        self,
+        message_id: str,
+        rating: int,
+        reason: str | None = None,
+        *,
+        visitor_id: str | None = None,
     ) -> None:
         """rating=1 点赞，rating=-1 点踩；负反馈会立即使相关回答缓存失效。"""
-        self.history.record_feedback(message_id, rating, reason)
+        self.history.record_feedback(
+            message_id, rating, reason, visitor_id=visitor_id
+        )
 
     def get_recent_history(
         self, conversation_id: str, max_turns: int | None = None

@@ -48,9 +48,8 @@ class CoreConfig:
 
     @classmethod
     def load(cls) -> "CoreConfig":
-        if not ENV_PATH.exists():
-            raise FileNotFoundError(f"缺少配置文件：{ENV_PATH}")
-        load_env_file(ENV_PATH)
+        if ENV_PATH.exists():
+            load_env_file(ENV_PATH)
         thinking = _env_str("ROUTER_THINKING", "disabled").lower()
         if thinking not in {"enabled", "disabled"}:
             raise ValueError("ROUTER_THINKING 只能是 enabled/disabled")

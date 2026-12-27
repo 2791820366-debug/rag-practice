@@ -19,54 +19,103 @@ class HistoryRepository:
     def __init__(self, database: Database):
         self.database = database
 
-    def create_conversation(self, kb_id: str, title: str) -> str:
+    def create_conversation(
+        self,
+        kb_id: str,
+        title: str,
+        *,
+        visitor_id: str | None = None,
+    ) -> str:
         conversation_id = str(uuid.uuid4())
         now = utc_now()
         clean_title = " ".join(title.strip().split())[:80] or "新对话"
         with closing(self.database.connect()) as conn:
             conn.execute("BEGIN IMMEDIATE")
             conn.execute(
-                "INSERT INTO conversations(id,kb_id,title,created_at,updated_at) VALUES(?,?,?,?,?)",
-                (conversation_id, kb_id, clean_title, now, now),
+                """INSERT INTO conversations
+                   (id,kb_id,visitor_id,title,created_at,updated_at)
+                   VALUES(?,?,?,?,?,?)""",
+                (conversation_id, kb_id, visitor_id, clean_title, now, now),
             )
             conn.execute("COMMIT")
         return conversation_id
 
-    def get_conversation(self, conversation_id: str) -> dict[str, Any] | None:
+    def get_conversation(
+        self,
+        conversation_id: str,
+        *,
+        visitor_id: str | None = None,
+    ) -> dict[str, Any] | None:
+        sql = "SELECT * FROM conversations WHERE id=?"
+        params: list[Any] = [conversation_id]
+        if visitor_id is not None:
+            sql += " AND visitor_id=?"
+            params.append(visitor_id)
         with closing(self.database.connect()) as conn:
-            row = conn.execute(
-                "SELECT * FROM conversations WHERE id=?", (conversation_id,)
-            ).fetchone()
+            row = conn.execute(sql, params).fetchone()
         return dict(row) if row else None
 
-    def delete_conversation(self, conversation_id: str) -> bool:
+    def delete_conversation(
+        self,
+        conversation_id: str,
+        *,
+        visitor_id: str | None = None,
+    ) -> bool:
+        sql = "DELETE FROM conversations WHERE id=?"
+        params: list[Any] = [conversation_id]
+        if visitor_id is not None:
+            sql += " AND visitor_id=?"
+            params.append(visitor_id)
         with closing(self.database.connect()) as conn:
             conn.execute("BEGIN IMMEDIATE")
-            cursor = conn.execute(
-                "DELETE FROM conversations WHERE id=?", (conversation_id,)
-            )
+            cursor = conn.execute(sql, params)
             conn.execute("COMMIT")
             return bool(cursor.rowcount)
 
-    def delete_all_conversations(self) -> int:
+    def delete_all_conversations(self, *, visitor_id: str | None = None) -> int:
+        sql = "DELETE FROM conversations"
+        params: tuple[Any, ...] = ()
+        if visitor_id is not None:
+            sql += " WHERE visitor_id=?"
+            params = (visitor_id,)
         with closing(self.database.connect()) as conn:
             conn.execute("BEGIN IMMEDIATE")
-            cursor = conn.execute("DELETE FROM conversations")
+            cursor = conn.execute(sql, params)
             conn.execute("COMMIT")
             return int(cursor.rowcount)
 
-    def rename_conversation(self, conversation_id: str, title: str) -> bool:
+    def rename_conversation(
+        self,
+        conversation_id: str,
+        title: str,
+        *,
+        visitor_id: str | None = None,
+    ) -> bool:
         clean_title = " ".join(title.strip().split())[:80]
         if not clean_title:
             raise ValueError("会话标题不能为空")
+        sql = "UPDATE conversations SET title=?,updated_at=? WHERE id=?"
+        params: list[Any] = [clean_title, utc_now(), conversation_id]
+        if visitor_id is not None:
+            sql += " AND visitor_id=?"
+            params.append(visitor_id)
+        with closing(self.database.connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            cursor = conn.execute(sql, params)
+            conn.execute("COMMIT")
+            return bool(cursor.rowcount)
+
+    def delete_expired_demo_conversations(self, cutoff_iso: str) -> int:
+        """仅清理带访客标识的会话，不影响本地管理员自己的历史。"""
         with closing(self.database.connect()) as conn:
             conn.execute("BEGIN IMMEDIATE")
             cursor = conn.execute(
-                "UPDATE conversations SET title=?,updated_at=? WHERE id=?",
-                (clean_title, utc_now(), conversation_id),
+                """DELETE FROM conversations
+                   WHERE visitor_id IS NOT NULL AND updated_at < ?""",
+                (cutoff_iso,),
             )
             conn.execute("COMMIT")
-            return bool(cursor.rowcount)
+            return int(cursor.rowcount)
 
     def update_topic_state(
         self,
@@ -264,12 +313,28 @@ class HistoryRepository:
         return dict(row) if row else None
 
     def record_feedback(
-        self, message_id: str, rating: int, reason: str | None = None
+        self,
+        message_id: str,
+        rating: int,
+        reason: str | None = None,
+        *,
+        visitor_id: str | None = None,
     ) -> None:
         if rating not in {-1, 1}:
             raise ValueError("rating 只能是 -1 或 1")
-        if self.get_message(message_id) is None:
+        if visitor_id is None and self.get_message(message_id) is None:
             raise ValueError(f"message_id 不存在：{message_id}")
+        if visitor_id is not None:
+            with closing(self.database.connect()) as conn:
+                owned = conn.execute(
+                    """SELECT m.id
+                       FROM messages m
+                       JOIN conversations c ON c.id=m.conversation_id
+                       WHERE m.id=? AND c.visitor_id=?""",
+                    (message_id, visitor_id),
+                ).fetchone()
+            if owned is None:
+                raise ValueError(f"message_id 不存在：{message_id}")
         now = utc_now()
         with closing(self.database.connect()) as conn:
             conn.execute("BEGIN IMMEDIATE")
@@ -304,17 +369,29 @@ class HistoryRepository:
             ).fetchall()
         return [dict(row) for row in rows]
 
-    def list_conversations(self, limit: int = 50) -> list[dict[str, Any]]:
+    def list_conversations(
+        self,
+        limit: int = 50,
+        *,
+        visitor_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        where = ""
+        params: list[Any] = []
+        if visitor_id is not None:
+            where = "WHERE c.visitor_id=?"
+            params.append(visitor_id)
+        params.append(limit)
         with closing(self.database.connect()) as conn:
             rows = conn.execute(
-                """SELECT c.id,c.title,c.kb_id,c.created_at,c.updated_at,
+                f"""SELECT c.id,c.title,c.kb_id,c.created_at,c.updated_at,
                           COUNT(m.id) AS message_count
                    FROM conversations c
                    LEFT JOIN messages m ON m.conversation_id=c.id
+                   {where}
                    GROUP BY c.id
                    ORDER BY c.updated_at DESC, c.rowid DESC
                    LIMIT ?""",
-                (limit,),
+                params,
             ).fetchall()
         return [dict(row) for row in rows]
 

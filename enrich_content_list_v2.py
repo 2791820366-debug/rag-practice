@@ -151,9 +151,8 @@ class Config:
 
     @classmethod
     def load(cls) -> "Config":
-        if not ENV_PATH.exists():
-            raise FileNotFoundError(f"缺少配置文件：{ENV_PATH}")
-        load_env_file(ENV_PATH)
+        if ENV_PATH.exists():
+            load_env_file(ENV_PATH)
         output_dir = env_path("MINERU_OUTPUT_DIR", "data/mineru_output")
         raw_cache = os.getenv("VLM_CACHE_DIR", "").strip()
         model = os.getenv("DEEPSEEK_VISION_MODEL", "deepseek-flash").strip()

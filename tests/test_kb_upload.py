@@ -15,7 +15,7 @@ from rag_core.knowledge import ingestor as ingestor_module
 from rag_core.knowledge.ingestor import DocumentIngestor
 from tests.test_rag_core import core_config
 from webapp.kb_upload import KnowledgeUploadManager
-from webapp.main import app, get_service, get_upload_manager
+from webapp.main import app, get_optional_upload_manager, get_service
 
 
 class FakeCollection:
@@ -136,7 +136,7 @@ class KnowledgeUploadTests(unittest.TestCase):
             max_pending_jobs=3,
         )
         app.dependency_overrides[get_service] = lambda: SimpleNamespace()
-        app.dependency_overrides[get_upload_manager] = lambda: self.manager
+        app.dependency_overrides[get_optional_upload_manager] = lambda: self.manager
         self.client = TestClient(app)
 
     def tearDown(self):
