@@ -17,6 +17,7 @@ from typing import Any, Iterator
 
 import build_vector_index as vector_builder
 import query_rag as legacy
+from storage_layout import raw_pdf_path
 
 from ..config import CoreConfig
 from ..storage import Database
@@ -55,10 +56,10 @@ class DocumentIngestor:
             embedding_model=self.rag.embedding_model,
             embedding_dimension=self.rag.embedding_dimension,
         )
-        source = os.getenv("PDF_PATH", "")
+        legacy_pdf = raw_pdf_path()
         self.store.import_legacy_if_empty(
             chunks_path=self.rag.chunks_path,
-            source_path=Path(source) if source else None,
+            source_path=legacy_pdf if legacy_pdf.is_file() else None,
         )
         self.vector_config = vector_config or vector_builder.Config.load()
 
@@ -246,8 +247,8 @@ class DocumentIngestor:
             self._run_script(
                 "enrich_content_list_v2.py",
                 {
-                    "PDF_PATH": str(copied_source),
-                    "MINERU_OUTPUT_DIR": str(mineru_dir),
+                    "RAG_PDF_PATH": str(copied_source),
+                    "RAG_MINERU_OUTPUT_DIR": str(mineru_dir),
                     "MINERU_DATA_ID": f"{document_id}:{revision_id}",
                     "MINERU_V2_JSON_PATH": "",
                 },
@@ -260,9 +261,9 @@ class DocumentIngestor:
             self._run_script(
                 "build_chunks.py",
                 {
-                    "MINERU_OUTPUT_DIR": str(mineru_dir),
+                    "RAG_MINERU_OUTPUT_DIR": str(mineru_dir),
                     "MINERU_V2_JSON_PATH": "",
-                    "RAG_OUTPUT_DIR": str(processed_dir),
+                    "RAG_PROCESSED_OUTPUT_DIR": str(processed_dir),
                     "DOCUMENT_ID": composite_id,
                     "DOCUMENT_TITLE": title,
                     "CORPUS_VERSION": str(revision_no),

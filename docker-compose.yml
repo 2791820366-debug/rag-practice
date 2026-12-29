@@ -11,8 +11,6 @@ services:
       HISTORY_DB_PATH: /data/app.db
       RAG_DATA_ROOT: /data
       CHROMA_PERSIST_DIR: /data/index/chroma
-      RAG_OUTPUT_DIR: /data/rag_output
-      MINERU_OUTPUT_DIR: /data/mineru_output
     volumes:
       - rag_demo_data:/data
     expose:

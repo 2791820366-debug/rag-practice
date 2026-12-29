@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import time
-import os
-from pathlib import Path
 from typing import Any
 
 import query_rag as legacy
 import requests
+from storage_layout import raw_pdf_path
 
 from ..retrieval import HybridRetrievalOutput, HybridRetriever
 from ..config import CoreConfig
@@ -37,10 +36,10 @@ class RagBackend:
             embedding_model=config.embedding_model,
             embedding_dimension=config.embedding_dimension,
         )
-        source = os.getenv("PDF_PATH", "")
+        legacy_pdf = raw_pdf_path()
         self.store.import_legacy_if_empty(
             chunks_path=config.chunks_path,
-            source_path=Path(source) if source else None,
+            source_path=legacy_pdf if legacy_pdf.is_file() else None,
         )
         self.chunks: dict[str, dict[str, Any]] = {}
         self.hybrid: HybridRetriever | None = None

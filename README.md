@@ -195,6 +195,7 @@ rag-practice/
 ├─ build_chunks.py            # 标准化与结构感知切块
 ├─ build_vector_index.py      # Embedding 与 Chroma 构建助手
 ├─ query_rag.py               # 旧基线与共享底层 HTTP 能力
+├─ storage_layout.py          # raw/mineru/processed 版本化目录解析
 ├─ tests/                     # 无外网、无真实 Key 的自动化测试
 ├─ requirements.txt
 └─ .env.example

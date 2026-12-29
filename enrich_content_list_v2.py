@@ -40,6 +40,8 @@ from typing import Any, Iterator
 
 import requests
 
+from storage_layout import raw_pdf_path, stage_dir as layout_stage_dir
+
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 ENV_PATH = SCRIPT_DIR / ".env"
@@ -153,7 +155,12 @@ class Config:
     def load(cls) -> "Config":
         if ENV_PATH.exists():
             load_env_file(ENV_PATH)
-        output_dir = env_path("MINERU_OUTPUT_DIR", "data/mineru_output")
+        mineru_override = os.getenv("RAG_MINERU_OUTPUT_DIR", "").strip()
+        output_dir = (
+            env_path("RAG_MINERU_OUTPUT_DIR", mineru_override)
+            if mineru_override
+            else layout_stage_dir("mineru")
+        )
         raw_cache = os.getenv("VLM_CACHE_DIR", "").strip()
         model = os.getenv("DEEPSEEK_VISION_MODEL", "deepseek-flash").strip()
         detail = os.getenv("DEEPSEEK_IMAGE_DETAIL", "original").strip().lower()
@@ -163,7 +170,7 @@ class Config:
         if thinking not in {"enabled", "disabled"}:
             raise ValueError("DEEPSEEK_THINKING 只能是 enabled/disabled")
         return cls(
-            pdf_path=env_path("PDF_PATH", "data/demo.pdf"),
+            pdf_path=raw_pdf_path(),
             output_dir=output_dir,
             cache_dir=(
                 env_path("VLM_CACHE_DIR", raw_cache)

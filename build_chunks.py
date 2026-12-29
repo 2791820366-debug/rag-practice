@@ -11,9 +11,10 @@
 - 不修改 MinerU 原始 JSON，不把任何正文或密钥打印到终端。
 
 输出：
-    RAG_OUTPUT_DIR/normalized_blocks.jsonl
-    RAG_OUTPUT_DIR/chunks.jsonl
-    RAG_OUTPUT_DIR/preprocess_report.json
+    <RAG_DATA_ROOT>/processed/<DOCUMENT_ID>/v<N>/chunks.jsonl
+    --diagnostics 时额外输出：
+        diagnostics/normalized_blocks.jsonl
+        diagnostics/preprocess_report.json
 """
 
 from __future__ import annotations
@@ -31,6 +32,8 @@ from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
+
+from storage_layout import stage_dir as layout_stage_dir
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -108,7 +111,18 @@ class Config:
     def load(cls) -> "Config":
         if ENV_PATH.exists():
             load_env_file(ENV_PATH)
-        output_dir = env_path("MINERU_OUTPUT_DIR", "data/mineru_output")
+        mineru_override = os.getenv("RAG_MINERU_OUTPUT_DIR", "").strip()
+        output_dir = (
+            env_path("RAG_MINERU_OUTPUT_DIR", mineru_override)
+            if mineru_override
+            else layout_stage_dir("mineru")
+        )
+        processed_override = os.getenv("RAG_PROCESSED_OUTPUT_DIR", "").strip()
+        processed_dir = (
+            env_path("RAG_PROCESSED_OUTPUT_DIR", processed_override)
+            if processed_override
+            else layout_stage_dir("processed")
+        )
         raw_v2 = os.getenv("MINERU_V2_JSON_PATH", "").strip()
         v2_path = env_path("MINERU_V2_JSON_PATH", raw_v2) if raw_v2 else None
         document_id = os.getenv(
@@ -127,7 +141,7 @@ class Config:
         return cls(
             mineru_output_dir=output_dir,
             v2_json_path=v2_path,
-            rag_output_dir=env_path("RAG_OUTPUT_DIR", "data/rag_output"),
+            rag_output_dir=processed_dir,
             document_id=document_id,
             document_title_override=os.getenv(
                 "DOCUMENT_TITLE", ""
@@ -1041,8 +1055,10 @@ def main() -> int:
             chunks,
         )
         if args.diagnostics:
-            blocks_path = cfg.rag_output_dir / "normalized_blocks.jsonl"
-            report_path = cfg.rag_output_dir / "preprocess_report.json"
+            diagnostics_dir = cfg.rag_output_dir / "diagnostics"
+            diagnostics_dir.mkdir(parents=True, exist_ok=True)
+            blocks_path = diagnostics_dir / "normalized_blocks.jsonl"
+            report_path = diagnostics_dir / "preprocess_report.json"
             write_jsonl(blocks_path, blocks)
             report_path.write_text(
                 json.dumps(report, ensure_ascii=False, indent=2) + "\n",

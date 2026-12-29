@@ -95,7 +95,7 @@ class DocumentIngestorTests(unittest.TestCase):
 
                 def fake_run(script, overrides, *, log_path):
                     if script == "build_chunks.py":
-                        out = Path(overrides["RAG_OUTPUT_DIR"])
+                        out = Path(overrides["RAG_PROCESSED_OUTPUT_DIR"])
                         out.mkdir(parents=True, exist_ok=True)
                         chunk = {
                             "chunk_id": f"{overrides['DOCUMENT_ID']}_v1_00000",

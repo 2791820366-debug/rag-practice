@@ -34,6 +34,8 @@ from typing import Any
 
 import requests
 
+from storage_layout import stage_dir as layout_stage_dir
+
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 ENV_PATH = SCRIPT_DIR / ".env"
@@ -114,7 +116,7 @@ class Config:
     def load(cls) -> "Config":
         if ENV_PATH.exists():
             load_env_file(ENV_PATH)
-        output_dir = env_path("RAG_OUTPUT_DIR", "data/rag_output")
+        output_dir = layout_stage_dir("processed")
         raw_chunks = os.getenv("CHUNKS_JSONL_PATH", "").strip()
         raw_manifest = os.getenv("EMBEDDING_MANIFEST_PATH", "").strip()
         raw_report = os.getenv("EMBEDDING_REPORT_PATH", "").strip()
@@ -141,12 +143,12 @@ class Config:
             manifest_path=(
                 env_path("EMBEDDING_MANIFEST_PATH", raw_manifest)
                 if raw_manifest
-                else output_dir / "embedding_manifest.jsonl"
+                else output_dir / "diagnostics" / "legacy_embedding" / "embedding_manifest.jsonl"
             ),
             report_path=(
                 env_path("EMBEDDING_REPORT_PATH", raw_report)
                 if raw_report
-                else output_dir / "embedding_report.json"
+                else output_dir / "diagnostics" / "legacy_embedding" / "embedding_report.json"
             ),
             chroma_dir=env_path(
                 "CHROMA_PERSIST_DIR", "data/index/chroma"

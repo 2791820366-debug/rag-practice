@@ -26,6 +26,8 @@ from typing import Any
 
 import requests
 
+from storage_layout import stage_dir as layout_stage_dir
+
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 ENV_PATH = SCRIPT_DIR / ".env"
@@ -139,7 +141,7 @@ class Config:
     def load(cls) -> "Config":
         if ENV_PATH.exists():
             load_env_file(ENV_PATH)
-        output_dir = env_path("RAG_OUTPUT_DIR", "data/rag_output")
+        output_dir = layout_stage_dir("processed")
         raw_chunks = os.getenv("CHUNKS_JSONL_PATH", "").strip()
         max_context_chars = env_int("ONLINE_MAX_CONTEXT_CHARS", 6000, 500, 100000)
         min_truncated = env_int("ONLINE_MIN_TRUNCATED_CHARS", 120, 50, max_context_chars)
