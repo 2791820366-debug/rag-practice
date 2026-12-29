@@ -983,6 +983,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json-path", type=Path, default=None)
     parser.add_argument("--output-dir", type=Path, default=None)
+    parser.add_argument(
+        "--diagnostics",
+        action="store_true",
+        help="额外输出 normalized_blocks.jsonl 与 preprocess_report.json 供排查",
+    )
     args = parser.parse_args()
     try:
         cfg = Config.load()
@@ -1026,10 +1031,7 @@ def main() -> int:
             )
 
         cfg.rag_output_dir.mkdir(parents=True, exist_ok=True)
-        blocks_path = cfg.rag_output_dir / "normalized_blocks.jsonl"
         chunks_path = cfg.rag_output_dir / "chunks.jsonl"
-        report_path = cfg.rag_output_dir / "preprocess_report.json"
-        write_jsonl(blocks_path, blocks)
         write_jsonl(chunks_path, chunks)
         report = build_report(
             cfg,
@@ -1038,11 +1040,15 @@ def main() -> int:
             blocks,
             chunks,
         )
-        report_path.write_text(
-            json.dumps(report, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-            newline="\n",
-        )
+        if args.diagnostics:
+            blocks_path = cfg.rag_output_dir / "normalized_blocks.jsonl"
+            report_path = cfg.rag_output_dir / "preprocess_report.json"
+            write_jsonl(blocks_path, blocks)
+            report_path.write_text(
+                json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+                newline="\n",
+            )
         print(f"标准化完成：{len(blocks)} 个 Blocks")
         print(
             f"切分完成：{len(chunks)} 个 Chunks；"
@@ -1053,7 +1059,8 @@ def main() -> int:
             f"超过上限 {report['chunking']['above_max_count']} 个"
         )
         print(f"输出目录：{cfg.rag_output_dir}")
-        print(f"报告：{report_path}")
+        if args.diagnostics:
+            print(f"诊断报告：{report_path}")
         return 0
     except Exception as exc:
         print(f"运行失败：{exc}", file=sys.stderr)

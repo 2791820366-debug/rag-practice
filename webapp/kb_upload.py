@@ -66,7 +66,7 @@ class KnowledgeUploadManager:
         self.database.initialize()
         self.store = KnowledgeBaseStore(self.database, self.core.kb_id)
         self.upload_root = (
-            self.core.kb_data_dir.parent / "kb_uploads" / self.core.kb_id
+            self.core.kb_data_dir / "tmp" / "uploads"
         ).resolve()
         self.max_upload_bytes = (
             max_upload_bytes

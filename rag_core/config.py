@@ -79,7 +79,7 @@ class CoreConfig:
         return cls(
             db_path=env_path("HISTORY_DB_PATH", "data/app.db"),
             kb_id=_env_str("KB_ID", "quickbi_help"),
-            kb_data_dir=env_path("KB_DATA_DIR", "data/kb"),
+            kb_data_dir=env_path("RAG_DATA_ROOT", "data"),
             history_max_turns=env_int("HISTORY_MAX_TURNS", 4, 1, 20),
             history_message_max_chars=env_int(
                 "HISTORY_MESSAGE_MAX_CHARS", 800, 100, 10000

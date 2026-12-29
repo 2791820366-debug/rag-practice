@@ -330,6 +330,15 @@ class KnowledgeBaseStore:
             conn.execute("COMMIT")
         return revision_id, revision_no
 
+    def next_revision_no(self, document_id: str) -> int:
+        with closing(self.database.connect()) as conn:
+            row = conn.execute(
+                """SELECT COALESCE(MAX(revision_no),0)+1
+                   FROM kb_document_revisions WHERE document_id=?""",
+                (document_id,),
+            ).fetchone()
+        return int(row[0])
+
     def stage_chunks(
         self, revision_id: str, document_id: str, chunks: list[dict[str, Any]]
     ) -> None:

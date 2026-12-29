@@ -9,7 +9,7 @@ services:
       DEMO_COOKIE_SECURE: "true"
       DEMO_TRUST_PROXY_HEADERS: "true"
       HISTORY_DB_PATH: /data/app.db
-      KB_DATA_DIR: /data/kb
+      RAG_DATA_ROOT: /data
       CHROMA_PERSIST_DIR: /data/index/chroma
       RAG_OUTPUT_DIR: /data/rag_output
       MINERU_OUTPUT_DIR: /data/mineru_output

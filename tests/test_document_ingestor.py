@@ -122,6 +122,15 @@ class DocumentIngestorTests(unittest.TestCase):
                 first = ingestor.ingest(file_a, document_id="doc-a", title="文档A")
                 self.assertEqual(first["status"], "succeeded")
                 self.assertEqual(first["revision_no"], 1)
+                self.assertEqual(
+                    Path(first["processed_dir"]),
+                    core.kb_data_dir / "processed" / "doc-a" / "v1",
+                )
+                self.assertTrue(
+                    (
+                        core.kb_data_dir / "raw" / "doc-a" / "v1" / "a.pdf"
+                    ).is_file()
+                )
                 self.assertEqual(len(collection.vectors), 1)
 
                 skipped = ingestor.ingest(file_a, document_id="doc-a", title="文档A")
@@ -131,6 +140,10 @@ class DocumentIngestorTests(unittest.TestCase):
                 updated = ingestor.ingest(file_a, document_id="doc-a", title="文档A新版")
                 self.assertEqual(updated["operation"], "update")
                 self.assertEqual(updated["revision_no"], 2)
+                self.assertEqual(
+                    Path(updated["processed_dir"]),
+                    core.kb_data_dir / "processed" / "doc-a" / "v2",
+                )
                 active = ingestor.store.get_active_chunks()
                 self.assertEqual(len(active), 1)
                 self.assertIn(updated["revision_id"], next(iter(active)))

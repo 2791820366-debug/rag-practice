@@ -190,15 +190,13 @@ class DocumentIngestor:
             datetime.now(timezone.utc).strftime("rev_%Y%m%d%H%M%S_")
             + uuid.uuid4().hex[:6]
         )
-        revisions_root = (
-            self.core.kb_data_dir / self.core.kb_id / "documents"
-            / document_id / "revisions"
-        )
-        revision_dir = revisions_root / revision_id
-        source_dir = revision_dir / "source"
-        mineru_dir = revision_dir / "mineru"
-        processed_dir = revision_dir / "processed"
-        logs_dir = revision_dir / "logs"
+        expected_revision_no = self.store.next_revision_no(document_id)
+        version_label = f"v{expected_revision_no}"
+        data_root = self.core.kb_data_dir
+        source_dir = data_root / "raw" / document_id / version_label
+        mineru_dir = data_root / "mineru" / document_id / version_label
+        processed_dir = data_root / "processed" / document_id / version_label
+        logs_dir = data_root / "logs" / document_id / version_label
         source_dir.mkdir(parents=True, exist_ok=False)
         copied_source = source_dir / source.name
         shutil.copy2(source, copied_source)
@@ -209,6 +207,10 @@ class DocumentIngestor:
             mineru_output_dir=mineru_dir, processed_dir=processed_dir,
             revision_id=revision_id,
         )
+        if revision_no != expected_revision_no:
+            raise RuntimeError(
+                f"revision 编号发生变化：预期 v{expected_revision_no}，实际 v{revision_no}"
+            )
         if job_id:
             self.store.start_job(
                 job_id,

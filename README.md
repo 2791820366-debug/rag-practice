@@ -24,8 +24,11 @@
 
 - `data/app.db`：会话、消息、引用、反馈、缓存、知识库目录、任务和 Chunk 元数据。
 - `data/index/chroma/`：Chroma 向量集合。
-- `data/kb/`：通过入库流程归档的源文件、解析结果、切块结果和日志。
-- `data/kb_uploads/`：网页上传时的临时落盘目录，任务结束后对应文件自动清理。
+- `data/raw/<document_id>/vN/`：每个文档版本对应的原始 PDF。
+- `data/mineru/<document_id>/vN/`：MinerU/VLM 解析结果、图片与视觉缓存。
+- `data/processed/<document_id>/vN/chunks.jsonl`：正式切块产物；默认不再生成冗余的诊断文件，需要时可用 `build_chunks.py --diagnostics` 追加。
+- `data/logs/<document_id>/vN/`：该版本的解析与切块日志。
+- `data/tmp/uploads/`：网页上传时的临时落盘目录，任务结束后对应文件自动清理。
 - `.env`：三位供应商的 API Key 与本地运行配置。
 
 这些路径都已写入 `.gitignore`。`eval/` 也默认忽略，因为本地评测题和运行结果可能包含白皮书原文或模型输出。
@@ -91,7 +94,7 @@ python -m uvicorn webapp.main:app --host 127.0.0.1 --port 8000
 ```text
 浏览器选择 PDF
     ↓ multipart 上传，校验扩展名、大小和 PDF 文件头
-data/kb_uploads/<kb_id>/<临时目录>/
+data/tmp/uploads/<临时目录>/
     ↓ 登记 kb_ingestion_jobs（queued）
 进程内单 worker 串行处理
     ↓
@@ -113,7 +116,7 @@ MinerU + VLM → 标准化切块 → 写入 staging → Embedding → Chroma ups
 - 单个上传默认上限 50 MB；最多同时排队或处理 5 个任务。
 - 后台 worker 在 Web 进程内串行执行，重启服务时仍处于 `queued` 的网页任务会标记为失败，需要重新上传。
 - 对知识库写接口增加了同源校验，降低其他网页借本机浏览器跨站提交上传/删除请求的风险。
-- 删除文档会使它立即下线并删除向量，但不会自动物理删除 `data/kb/` 下的归档源文件、解析文件和日志。
+- 删除文档会使它立即下线并删除向量，但不会自动物理删除 `data/raw`、`data/mineru`、`data/processed` 下的归档文件和日志。
 - 请使用单进程 Uvicorn；不要让多个 Web worker 同时消费这套本地任务队列。
 
 ## 命令行入库
