@@ -170,6 +170,7 @@ FastAPI 自动文档位于 <http://127.0.0.1:8000/docs>。
 
 - Router 与最终回答使用 DeepSeek Flash；Router 直接结合当前问题和对话历史生成 3 条检索查询与关键词，不再经过独立的 `standalone_query` 中间层。
 - Dense 通道将 3 条检索查询分别向量化后在通道内做 RRF，再与 Expanded BM25、Raw BM25 两个独立精确通道融合。
+- BM25 将中文字符与完整英文/数字词统一为单位序列，再生成 2/3 项组合；`开放API` 会保留 `开放`、`API` 以及 `开放|API` 等跨语言整体词项。
 - 最终回答接收用户当前原问题、必要的近期历史与检索上下文；历史只用于理解指代，事实依据仍必须来自检索证据并附 `[来源N]`。
 - `general + high` 使用 `balanced`：Dense `0.50` / Expanded `0.25` / Raw `0.25`。
 - `precise_fact` 或 `low` 使用 `lexical_focus`：Dense `0.25` / Expanded `0.15` / Raw `0.60`。

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import unittest
 
-from rag_core.retrieval.hybrid import BM25Index, HybridRetriever
+from rag_core.retrieval.hybrid import BM25Index, HybridRetriever, tokenize
 
 
 class FakeCollection:
@@ -110,6 +110,40 @@ class HybridRetrievalTests(unittest.TestCase):
         boosted_hit = next(hit for hit in boosted if hit.chunk_id == "target")
         self.assertGreater(boosted_hit.score, base_score)
         self.assertTrue(boosted_hit.matched_rare_terms)
+
+    def test_unified_unit_ngrams_cover_mixed_script_compounds(self):
+        tokens = tokenize("Quick BI 开放API支持哪些管理类别")
+        self.assertIn("quick", tokens)
+        self.assertIn("bi", tokens)
+        self.assertIn("api", tokens)
+        self.assertIn("quick|bi", tokens)
+        self.assertIn("开放", tokens)
+        self.assertIn("放|api", tokens)
+        self.assertIn("开放|api", tokens)
+        self.assertIn("api|支持", tokens)
+
+        # 空格不影响组合；标点/换行是边界。
+        self.assertEqual(tokenize("开放API"), tokenize("开放 API"))
+        self.assertNotIn("开放|api", tokenize("开放，API"))
+        self.assertNotIn("开放|api", tokenize("开放\nAPI"))
+        self.assertIn("小|q", tokenize("智能小Q"))
+        self.assertIn("第|2|步", tokenize("第2步"))
+        self.assertIn("text-embedding-v4", tokenize("调用 text-embedding-v4。"))
+
+    def test_mixed_script_title_phrase_outranks_scattered_terms(self):
+        chunks = {
+            "title": {
+                "chunk_id": "title",
+                "embedding_text": "开放API支持哪些管理类别",
+            },
+            "scattered": {
+                "chunk_id": "scattered",
+                "embedding_text": "开放平台可以接入多个系统，API 提供管理能力与类别说明。",
+            },
+        }
+        hits = BM25Index(chunks).search("开放API支持哪些管理类别", limit=2)
+        self.assertEqual(hits[0].chunk_id, "title")
+        self.assertGreater(hits[0].score, hits[1].score)
 
 
 if __name__ == "__main__":

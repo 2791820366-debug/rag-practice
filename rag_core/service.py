@@ -66,7 +66,7 @@ class RagService:
             "llm_max_tokens": self.rag.llm_max_tokens,
             "answer_prompt_hash": self.answer_prompt_hash,
             "answer_prompt_version": self.core.answer_prompt_version,
-            "retrieval_pipeline": "three-channel-weighted-rrf-v1",
+            "retrieval_pipeline": "three-channel-weighted-rrf-v2",
             "router_prompt_hash": _sha256(ROUTER_SYSTEM_PROMPT),
             "hybrid": {
                 "dense_candidates": self.core.hybrid_dense_candidates,

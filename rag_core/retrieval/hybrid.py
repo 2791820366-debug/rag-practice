@@ -10,25 +10,80 @@ from dataclasses import dataclass
 from typing import Any
 
 
-ALNUM_RE = re.compile(r"[a-z0-9][a-z0-9_.+-]*")
-CJK_RUN_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]+")
+ALNUM_RE = re.compile(r"[a-z0-9]+(?:[._+-][a-z0-9]+)*(?:\+\+)?")
+CJK_CHAR_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
 
 
 def normalize_for_search(text: str) -> str:
     return " ".join(unicodedata.normalize("NFKC", text).lower().split())
 
 
-def tokenize(text: str) -> list[str]:
-    """英文/数字按词，中文同时使用 bigram 与 trigram，适合短中文术语。"""
-    normalized = normalize_for_search(text)
-    tokens = ALNUM_RE.findall(normalized)
-    for run in CJK_RUN_RE.findall(normalized):
-        if len(run) == 1:
-            tokens.append(run)
+def _is_cjk_unit(unit: str) -> bool:
+    return len(unit) == 1 and bool(CJK_CHAR_RE.fullmatch(unit))
+
+
+def _join_units(units: tuple[str, ...]) -> str:
+    """纯中文直接拼接；只要包含英文/数字单位，就用 | 明确标出边界。"""
+    if all(_is_cjk_unit(unit) for unit in units):
+        return "".join(units)
+    parts: list[str] = []
+    cjk_buffer = ""
+    for unit in units:
+        if _is_cjk_unit(unit):
+            cjk_buffer += unit
             continue
+        if cjk_buffer:
+            parts.append(cjk_buffer)
+            cjk_buffer = ""
+        parts.append(unit)
+    if cjk_buffer:
+        parts.append(cjk_buffer)
+    return "|".join(parts)
+
+
+def tokenize(text: str) -> list[str]:
+    """中文单字与完整英文/数字词统一成单位，再生成 bigram 与 trigram。"""
+    normalized = unicodedata.normalize("NFKC", text).lower()
+    segments: list[list[str]] = []
+    current: list[str] = []
+    index = 0
+    while index < len(normalized):
+        char = normalized[index]
+        if char in "\r\n":
+            if current:
+                segments.append(current)
+                current = []
+            index += 1
+            continue
+        if char.isspace():
+            index += 1
+            continue
+        if CJK_CHAR_RE.fullmatch(char):
+            current.append(char)
+            index += 1
+            continue
+        match = ALNUM_RE.match(normalized, index)
+        if match:
+            current.append(match.group(0))
+            index = match.end()
+            continue
+        if current:
+            segments.append(current)
+            current = []
+        index += 1
+    if current:
+        segments.append(current)
+
+    tokens: list[str] = []
+    for units in segments:
+        for unit in units:
+            if not _is_cjk_unit(unit):
+                tokens.append(unit)
+        if len(units) == 1 and _is_cjk_unit(units[0]):
+            tokens.append(units[0])
         for size in (2, 3):
-            for index in range(0, len(run) - size + 1):
-                tokens.append(run[index : index + size])
+            for start in range(0, len(units) - size + 1):
+                tokens.append(_join_units(tuple(units[start : start + size])))
     return tokens
 
 
