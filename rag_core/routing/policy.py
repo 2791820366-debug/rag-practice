@@ -14,7 +14,6 @@ from ..schemas import RouterDecision
 @dataclass(frozen=True)
 class ExecutionPlan:
     action: str
-    standalone_query: str | None
     retrieval_mode: str | None
     clarification_question: str | None
     reason: str
@@ -40,7 +39,6 @@ def fallback_plan(question: str, reason: str) -> ExecutionPlan:
     query = canonicalize_question(question)
     return ExecutionPlan(
         action="retrieve",
-        standalone_query=query,
         retrieval_mode="normal",
         clarification_question=None,
         reason=reason,
@@ -69,7 +67,6 @@ def apply_policy(
             query = canonicalize_question(question)
             return ExecutionPlan(
                 action="retry_retrieve",
-                standalone_query=query,
                 retrieval_mode="expanded",
                 clarification_question=None,
                 reason=f"可信反馈要求重查；路由器不可用：{router_error or 'unknown'}",
@@ -87,14 +84,13 @@ def apply_policy(
         )
 
     if trusted_force:
-        rewritten = decision.standalone_query and decision.standalone_query.strip()
-        query = rewritten or canonicalize_question(question)
-        queries = list(decision.search_queries) if decision.search_queries else [query]
-        if query not in queries:
-            queries.insert(0, query)
+        queries = (
+            list(decision.search_queries)
+            if decision.search_queries
+            else [canonicalize_question(question)]
+        )
         return ExecutionPlan(
             action="retry_retrieve",
-            standalone_query=query,
             retrieval_mode="expanded",
             clarification_question=None,
             reason=(
@@ -116,7 +112,6 @@ def apply_policy(
     if action == "direct_answer":
         return ExecutionPlan(
             action=action,
-            standalone_query=None,
             retrieval_mode=None,
             clarification_question=None,
             reason=decision.reason,
@@ -129,7 +124,6 @@ def apply_policy(
     if action == "clarify":
         return ExecutionPlan(
             action=action,
-            standalone_query=None,
             retrieval_mode=None,
             clarification_question=decision.clarification_question.strip(),
             reason=decision.reason,
@@ -140,20 +134,20 @@ def apply_policy(
             confidence_reason=None,
         )
 
-    rewritten = canonicalize_question(decision.standalone_query or "")
-    if not rewritten:
-        return fallback_plan(question, "路由缺少有效改写问题，安全回退正常检索")
+    queries = tuple(decision.search_queries)
+    if not queries:
+        return fallback_plan(question, "路由缺少有效检索查询，安全回退正常检索")
+    primary_query = canonicalize_question(queries[0])
 
     if action == "rewrite_and_retrieve":
-        if canonicalize_question(rewritten) == canonicalize_question(question):
+        if primary_query == canonicalize_question(question):
             action = "retrieve"
         return ExecutionPlan(
             action=action,
-            standalone_query=rewritten,
             retrieval_mode="normal",
             clarification_question=None,
             reason=decision.reason,
-            search_queries=tuple(decision.search_queries),
+            search_queries=queries,
             lexical_keywords=tuple(decision.lexical_keywords),
             query_type=decision.query_type,
             retrieval_confidence=decision.retrieval_confidence,
@@ -162,11 +156,10 @@ def apply_policy(
     if action == "retrieve":
         return ExecutionPlan(
             action="retrieve",
-            standalone_query=rewritten,
             retrieval_mode="normal",
             clarification_question=None,
             reason=decision.reason,
-            search_queries=tuple(decision.search_queries),
+            search_queries=queries,
             lexical_keywords=tuple(decision.lexical_keywords),
             query_type=decision.query_type,
             retrieval_confidence=decision.retrieval_confidence,
@@ -175,13 +168,12 @@ def apply_policy(
     if action == "retry_retrieve":
         return ExecutionPlan(
             action="retry_retrieve",
-            standalone_query=rewritten,
             retrieval_mode="expanded",
             clarification_question=None,
             reason=decision.reason,
             bypass_cache=True,
             expanded=True,
-            search_queries=tuple(decision.search_queries),
+            search_queries=queries,
             lexical_keywords=tuple(decision.lexical_keywords),
             query_type=decision.query_type,
             retrieval_confidence=decision.retrieval_confidence,

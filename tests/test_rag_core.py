@@ -76,7 +76,6 @@ def retrieval_decision(
 ) -> RouterDecision:
     return RouterDecision(
         action=action,
-        standalone_query=query,
         retrieval_mode=mode,
         reason=reason,
         query_type=query_type,
@@ -130,8 +129,8 @@ class FakeBackend:
         self.answer_calls = []
         self.direct_calls = []
 
-    def retrieve(self, query, top_k, **options):
-        self.retrieve_calls.append((query, top_k, options))
+    def retrieve(self, search_queries, top_k, **options):
+        self.retrieve_calls.append((list(search_queries), top_k, options))
         return SimpleNamespace(
             hits=[{"rank": 1, "chunk_id": "c1"}],
             raw_hits=1,
@@ -167,8 +166,9 @@ class FakeBackend:
         ]
         return context, sources
 
-    def answer(self, question, context):
-        self.answer_calls.append((question, context))
+    def answer(self, question, context, *, history=None, message_max_chars=800):
+        del message_max_chars
+        self.answer_calls.append((question, context, list(history or [])))
         return (
             "这是依据证据生成的回答。[来源1]",
             {
@@ -228,7 +228,6 @@ class PolicyTests(unittest.TestCase):
         replies = [
             {
                 "action": "retrieve",
-                "standalone_query": "看业务找什么？",
                 "retrieval_mode": "normal",
                 "reason": "知识问题",
                 "search_queries": ["看业务找什么？"],
@@ -236,7 +235,6 @@ class PolicyTests(unittest.TestCase):
             },
             {
                 "action": "retrieve",
-                "standalone_query": "看业务找什么？",
                 "retrieval_mode": "normal",
                 "reason": "知识问题",
                 "query_type": "precise_fact",
@@ -345,12 +343,19 @@ class ServiceTests(unittest.TestCase):
             "它有哪些版本？", conversation_id=first["conversation_id"]
         )
         self.assertEqual(second["route"]["action"], "rewrite_and_retrieve")
-        self.assertEqual(second["route"]["standalone_query"], "Quick BI 有哪些版本？")
+        self.assertNotIn("standalone_query", second["route"])
+        self.assertEqual(
+            second["route"]["search_queries"][0], "Quick BI 有哪些版本？"
+        )
         self.assertTrue(router.calls[1][1])
-        self.assertEqual(backend.retrieve_calls[-1][0], "Quick BI 有哪些版本？")
+        self.assertEqual(
+            backend.retrieve_calls[-1][0][0], "Quick BI 有哪些版本？"
+        )
         self.assertEqual(
             backend.retrieve_calls[-1][2]["raw_query"], "Quick BI 是什么？"
         )
+        self.assertEqual(backend.answer_calls[-1][0], "它有哪些版本？")
+        self.assertTrue(backend.answer_calls[-1][2])
 
     def test_self_contained_new_question_resets_topic_even_if_router_says_rewrite(self):
         router = FakeRouter(
@@ -373,6 +378,12 @@ class ServiceTests(unittest.TestCase):
         second = service.ask("看业务是什么？", conversation_id=first["conversation_id"])
         self.assertEqual(second["route"]["action"], "retrieve")
         self.assertTrue(second["route"]["topic_reset"])
+        self.assertEqual(
+            second["route"]["search_queries"], ["看业务是什么？"]
+        )
+        self.assertEqual(
+            backend.retrieve_calls[-1][0], ["看业务是什么？"]
+        )
         self.assertEqual(
             backend.retrieve_calls[-1][2]["raw_query"], "看业务是什么？"
         )
@@ -484,7 +495,9 @@ class ServiceTests(unittest.TestCase):
         result = service.ask("一个需要查询文档的问题")
         self.assertTrue(result["route"]["router_fallback"])
         self.assertEqual(result["route"]["action"], "retrieve")
-        self.assertEqual(backend.retrieve_calls[0][0], "一个需要查询文档的问题")
+        self.assertEqual(
+            backend.retrieve_calls[0][0], ["一个需要查询文档的问题"]
+        )
 
 
 if __name__ == "__main__":

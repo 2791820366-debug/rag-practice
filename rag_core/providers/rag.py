@@ -116,10 +116,9 @@ class RagBackend:
 
     def retrieve(
         self,
-        query: str,
+        search_queries: list[str] | tuple[str, ...],
         top_k: int,
         *,
-        search_queries: list[str] | tuple[str, ...] | None = None,
         lexical_keywords: list[str] | tuple[str, ...] | None = None,
         raw_query: str | None = None,
         dense_candidates: int | None = None,
@@ -133,11 +132,13 @@ class RagBackend:
         exact_keyword_weight: float | None = None,
     ) -> HybridRetrievalOutput:
         queries: list[str] = []
-        for item in [query, *(search_queries or [])]:
+        for item in search_queries:
             cleaned = " ".join(str(item).strip().split())
             if cleaned and cleaned not in queries:
                 queries.append(cleaned)
         queries = queries[:4]
+        if not queries:
+            raise ValueError("检索查询不能为空")
         keywords: list[str] = []
         for item in lexical_keywords or []:
             cleaned = " ".join(str(item).strip().split())
@@ -197,8 +198,20 @@ class RagBackend:
             )
         return context, sources
 
-    def answer(self, question: str, context: str) -> tuple[str, dict[str, Any]]:
-        messages = legacy.build_messages(context, question)
+    def answer(
+        self,
+        question: str,
+        context: str,
+        *,
+        history: list[dict[str, Any]] | None = None,
+        message_max_chars: int = 800,
+    ) -> tuple[str, dict[str, Any]]:
+        messages = legacy.build_messages(
+            context,
+            question,
+            history=history,
+            history_message_max_chars=message_max_chars,
+        )
         return legacy.call_llm(self.config, messages)
 
     def direct_answer(

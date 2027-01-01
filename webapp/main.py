@@ -454,7 +454,6 @@ def conversation_messages(
                 raw_query = run.get("raw_bm25_query") or ""
                 message["route"] = {
                     "action": run["route_action"],
-                    "standalone_query": run["standalone_query"],
                     "retrieval_mode": run["retrieval_mode"],
                     "reason": run["router_reason"],
                     "router_fallback": bool(run["router_fallback"]),

@@ -69,7 +69,6 @@ CREATE TABLE IF NOT EXISTS retrieval_runs (
     user_message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
     assistant_message_id TEXT REFERENCES messages(id) ON DELETE SET NULL,
     route_action TEXT NOT NULL,
-    standalone_query TEXT,
     retrieval_mode TEXT,
     query_type TEXT,
     retrieval_confidence TEXT,

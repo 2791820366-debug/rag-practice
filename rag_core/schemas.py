@@ -25,7 +25,6 @@ class RouterDecision(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     action: RouteAction
-    standalone_query: str | None = None
     retrieval_mode: RetrievalMode | None = None
     clarification_question: str | None = None
     reason: str = Field(min_length=1, max_length=1000)
@@ -48,8 +47,6 @@ class RouterDecision(BaseModel):
     @model_validator(mode="after")
     def validate_action_fields(self) -> "RouterDecision":
         if self.action in {"retrieve", "rewrite_and_retrieve", "retry_retrieve"}:
-            if not self.standalone_query or not self.standalone_query.strip():
-                raise ValueError("检索动作必须提供 standalone_query")
             if self.clarification_question:
                 raise ValueError("检索动作不能同时提供 clarification_question")
             if self.action == "retrieve" and self.retrieval_mode not in {None, "normal"}:
@@ -66,11 +63,6 @@ class RouterDecision(BaseModel):
                 )
             if not self.confidence_reason or not self.confidence_reason.strip():
                 raise ValueError("检索动作必须提供 confidence_reason")
-            query = self.standalone_query.strip()
-            if not self.search_queries:
-                self.search_queries = [query]
-            elif query not in self.search_queries:
-                self.search_queries.insert(0, query)
             if len(self.search_queries) != 3:
                 raise ValueError("检索动作必须提供恰好 3 条唯一的 search_queries")
             if not 2 <= len(self.lexical_keywords) <= 8:
@@ -82,7 +74,7 @@ class RouterDecision(BaseModel):
         elif self.action == "clarify":
             if not self.clarification_question or not self.clarification_question.strip():
                 raise ValueError("clarify 必须提供 clarification_question")
-            if self.standalone_query or self.retrieval_mode:
+            if self.retrieval_mode:
                 raise ValueError("clarify 不能同时提供检索字段")
             if self.search_queries or self.lexical_keywords:
                 raise ValueError("clarify 不能提供检索查询或关键词")
@@ -91,7 +83,7 @@ class RouterDecision(BaseModel):
             if self.retrieval_confidence is not None or self.confidence_reason is not None:
                 raise ValueError("clarify 不能提供置信度字段")
         elif self.action == "direct_answer":
-            if self.standalone_query or self.retrieval_mode or self.clarification_question:
+            if self.retrieval_mode or self.clarification_question:
                 raise ValueError("direct_answer 不能携带检索或澄清字段")
             if self.search_queries or self.lexical_keywords:
                 raise ValueError("direct_answer 不能提供检索查询或关键词")

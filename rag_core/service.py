@@ -178,7 +178,6 @@ class RagService:
                 "user_message_id": user_message_id,
                 "assistant_message_id": assistant_message_id,
                 "route_action": plan.action,
-                "standalone_query": plan.standalone_query,
                 "retrieval_mode": plan.retrieval_mode,
                 "query_type": plan.query_type,
                 "retrieval_confidence": plan.retrieval_confidence,
@@ -301,9 +300,19 @@ class RagService:
             except Exception:
                 independent = None
             if independent is not None and independent.self_contained:
+                current_query = canonicalize_question(question)
                 plan = replace(
                     plan,
                     action="retrieve",
+                    retrieval_mode="normal",
+                    search_queries=(current_query,),
+                    lexical_keywords=(),
+                    query_type="general",
+                    retrieval_confidence="low",
+                    confidence_reason=(
+                        "不带历史的独立可答性检查判定当前问题可独立检索，"
+                        "丢弃依赖历史生成的查询并使用原问题直接检索"
+                    ),
                     topic_reset=True,
                     reason=(
                         f"{plan.reason}；不带历史的独立可答性检查判定当前问题"
@@ -459,8 +468,7 @@ class RagService:
         cache_candidate = (
             plan.action == "retrieve"
             and not plan.bypass_cache
-            and plan.standalone_query is not None
-            and canonicalize_question(plan.standalone_query) == normalized_question
+            and bool(plan.search_queries)
         )
         if cache_candidate:
             cache_key = self._cache_key(
@@ -541,11 +549,10 @@ class RagService:
                 }
 
         # 4. 向量检索、证据组装、最终回答。
-        assert plan.standalone_query is not None
+        assert plan.search_queries
         retrieval = self.backend.retrieve(
-            plan.standalone_query,
+            list(plan.search_queries),
             effective_top_k,
-            search_queries=list(plan.search_queries),
             lexical_keywords=list(plan.lexical_keywords),
             raw_query=raw_topic_query,
             dense_candidates=self.core.hybrid_dense_candidates,
@@ -576,7 +583,12 @@ class RagService:
             is_refusal = True
             warnings.append("没有可用检索上下文，未调用最终回答模型")
         else:
-            answer, llm_meta = self.backend.answer(plan.standalone_query, context)
+            answer, llm_meta = self.backend.answer(
+                question,
+                context,
+                history=prior_history,
+                message_max_chars=self.core.history_message_max_chars,
+            )
             cited = sorted({int(value) for value in legacy.CITATION_RE.findall(answer)})
             valid_numbers = {int(source["source_number"]) for source in sources}
             valid_cited = [value for value in cited if value in valid_numbers]
@@ -659,7 +671,6 @@ class RagService:
             "route": self._public_plan(plan),
             "cache_hit": False,
             "retrieval": {
-                "query": plan.standalone_query,
                 "search_queries": list(plan.search_queries),
                 "lexical_keywords": list(plan.lexical_keywords),
                 "lexical_queries": list(
@@ -702,7 +713,6 @@ class RagService:
         )
         return {
             "action": plan.action,
-            "standalone_query": plan.standalone_query,
             "retrieval_mode": plan.retrieval_mode,
             "clarification_question": plan.clarification_question,
             "reason": plan.reason,

@@ -17,8 +17,9 @@ def print_result(result: dict[str, Any]) -> None:
         f"[路由] action={route['action']} mode={route['retrieval_mode']} "
         f"cache={cache} fallback={route['router_fallback']}"
     )
-    if route.get("standalone_query"):
-        print(f"[检索问题] {route['standalone_query']}")
+    retrieval_queries = route.get("search_queries") or []
+    if retrieval_queries:
+        print(f"[检索查询] {' | '.join(retrieval_queries)}")
     print(result["answer"])
     cited = result.get("cited_sources") or []
     if cited:

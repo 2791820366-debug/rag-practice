@@ -246,7 +246,6 @@ class HistoryRepository:
             "user_message_id",
             "assistant_message_id",
             "route_action",
-            "standalone_query",
             "retrieval_mode",
             "query_type",
             "retrieval_confidence",
